@@ -4,7 +4,7 @@ import { api as call, file, questions as loadQuestions } from "./backend.js";
 const app = document.getElementById("app"), LV = ["Easy", "Medium", "Hard"], GROUP = { IGCSE: "OL: International GCSE Maths A", AS: "AS: International AS Level" };
 const COURSES = [["OL", "OL", "1H and 2H"], ["AS-S1", "AS with S1", "P1, P2 and S1"], ["AS-M1", "AS with M1", "P1, P2 and M1"]];
 const clean = () => ({ done: {}, saved: {}, answers: {}, log: [] });
-let me = null, S = {}, D = null, Q = null, urls = [], flushTimer, sending = null, dirty = clean(), tray = [];
+let me = null, S = {}, loaded = 0, D = null, Q = null, urls = [], flushTimer, sending = null, dirty = clean(), tray = [];
 const rid = () => Math.random().toString(36).slice(2, 12);
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
@@ -101,7 +101,7 @@ async function pictures(xs, k) { // questions can come from several topics
 function topicPage(u, t, go) {
   document.title = `${t.name} | ${u.id}`;
   const i = u.topics.indexOf(t), prev = u.topics[i - 1], next = u.topics[i + 1], years = t.qs.map((q) => q.s.match(/20\d\d/)[0]).sort();
-  questions(t.qs.map((q) => Q[q.id]), `<section class="hero pic"><div class="w"><div>${crumb([["Units", "#/"], [u.id, "#/" + u.id], [t.name]])}<h1>${u.name} (${u.id}) <small>Topic ${t.n}: ${esc(t.name)}</small></h1><p>${n(t.qs.length, "past paper question")} from ${years[0] === years.at(-1) ? years[0] : `${years[0]} to ${years.at(-1)}`}, in order from easiest to hardest.</p></div>${curve("#1549b0", "#0f2f73", "#c3d8f7")}</div></section>`,
+  questions(t.qs.map((q) => Q[q.id]), `<section class="hero pic"><div class="w"><div>${crumb([["Units", "#/"], [u.id, "#/" + u.id], [t.name]])}<h1>${u.name} (${u.id}) <small>Topic ${t.n}: ${esc(t.name)}</small></h1><p>${n(t.qs.length, "past paper question")} from ${years[0] === years.at(-1) ? years[0] : `${years[0]} to ${years.at(-1)}`}, in order from easiest to hardest.</p></div><img class="art" src="art/${u.id}-${t.n}.webp" alt=""></div></section>`,
     `<div class="next">${prev ? `<a class="btn q" href="#/${u.id}/${prev.n}">Previous: ${esc(prev.name)}</a>` : "<span></span>"}${next ? `<a class="btn" href="#/${u.id}/${next.n}">Next: ${esc(next.name)}</a>` : ""}</div>`, go);
 }
 function questions(qs, hero, foot, go, mixed) {
@@ -147,7 +147,7 @@ function questions(qs, hero, foot, go, mixed) {
   $("#vw").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; view = b.dataset.v; for (const x of $("#vw").children) x.setAttribute("aria-pressed", x === b); paint(); };
   $("#yr").onchange = paint;
   $("#nums").onclick = (e) => { const b = e.target.closest("button"), el = b && $("#q" + b.textContent); if (!el) return; if (el.hidden) { $("#yr").value = ""; lev = ""; $("#vw").children[0].click(); } $(".go").open = false; el.scrollIntoView(); };
-  $("#list").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const art = b.closest("article"), q = qs[art.dataset.k - 1]; if (b.matches(".wr")) return openAnswer(b, q); if (b.matches(".add")) { const s = b.closest(".slot"), f = $("math-field", s), empty = boxes(s).find((x) => x !== f && !x.dataset.v); if (f && !f.value.trim()) return f.focus(); if (empty) return openAnswer(empty, q); const x = addBox(s); b.before(x); return openAnswer(x, q); } if (b.dataset.c || b.dataset.self) return checkPart(b, q, paint); if (b.dataset.t) return tab(art, b.dataset.t); if (teacher && b.dataset.a === "saved") { tray = tray.includes(q.id) ? tray.filter((x) => x !== q.id) : [...tray, q.id]; keepTray(); return paint(); } mark(b.dataset.a, q.id, !S[b.dataset.a][q.id]); paint(); };
+  $("#list").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const art = b.closest("article"), q = qs[art.dataset.k - 1]; if (b.matches(".wr")) return openAnswer(b, q); if (b.matches(".add")) { const s = b.closest(".slot"), f = $("math-field", s), empty = boxes(s).find((x) => x !== f && !x.dataset.v); if (f && !f.value.trim()) return f.focus(); if (empty) return openAnswer(empty, q); const x = addBox(s); b.before(x); return openAnswer(x, q); } if (b.dataset.c) return checkPart(b, q, paint); if (b.dataset.t) return tab(art, b.dataset.t); if (teacher && b.dataset.a === "saved") { tray = tray.includes(q.id) ? tray.filter((x) => x !== q.id) : [...tray, q.id]; keepTray(); return paint(); } mark(b.dataset.a, q.id, !S[b.dataset.a][q.id]); paint(); };
   $("#list").onpointerdown = (e) => { if (e.target.closest("[data-c],.add")) e.preventDefault(); }; // keeps the page still while the keyboard is open
   $("#list").addEventListener("answer", (e) => checkPart($("[data-c]", e.target.closest(".slot")), qs[e.target.closest("article").dataset.k - 1], paint));
   $("#list").onkeydown = (e) => { if (e.target.getAttribute("role") !== "tab" || !/^Arrow/.test(e.key)) return; e.preventDefault(); const o = [...e.target.parentNode.children].find((x) => x !== e.target); tab(e.target.closest("article"), o.dataset.t); o.focus(); };
@@ -158,7 +158,7 @@ function questions(qs, hero, foot, go, mixed) {
     pics.q = p;
     $("#list").innerHTML = qs.map((q, k) => `<article id="q${k + 1}" data-k="${k + 1}"><h2>Question ${k + 1}</h2><div class="card"><div><div class="top"><span class="s">${mixed ? `${q.u.id}, ${esc(q.t.name)}<br>` : ""}${esc(q.s)}</span>${badge(k)}<b>${n(q.m, "mark")}</b></div><div class="pane" role="tabpanel" id="p${k + 1}" aria-labelledby="tq${k + 1}">${img(k, "q")}</div>${slots(q, k)}</div>
 <aside><div class="mk"><button class="sv" data-a="saved">${I.save}<span></span></button><button data-a="done">${I.done}<span></span></button></div><div role="tablist" aria-label="Question ${k + 1}"><button role="tab" id="tq${k + 1}" data-t="q" aria-controls="p${k + 1}" aria-selected="true">${I.q}Question</button><button role="tab" id="ta${k + 1}" data-t="a" aria-controls="p${k + 1}" aria-selected="false" tabindex="-1">${I.a}Mark scheme</button></div></aside></div></article>`).join("");
-    qs.forEach((q, k) => $$(".slot", $("#q" + (k + 1))).forEach((el, j) => { const a = S.answers[q.id]?.[j], r = S.res[q.id]?.[j]; if (a) fill(el, a); if (r != null) feedback(el, r); }));
+    qs.forEach((q, k) => $$(".slot", $("#q" + (k + 1))).forEach((el) => { const j = +el.dataset.j, a = S.answers[q.id]?.[j], r = S.res[q.id]?.[j]; if (a) fill(el, a); if (r != null) feedback(el, r); }));
     paint(); showTray();
     if (go && $("#q" + go)) $("#q" + go).scrollIntoView();
   }).catch((e) => { if ($("#none") && location.hash === here) $("#none").textContent = e.message; });
@@ -235,29 +235,28 @@ const more = (key) => { // the button's name when the key has several answers, o
   const names = a.map((x) => (x.ops.length === 1 && x.ops[0] === "=" ? JSON.stringify(x.sides[0].n) : "")); return names.every(Boolean) && new Set(names).size === names.length ? "Add value" : "Add solution";
 };
 const box = (j, label) => `<button type="button" class="wr" data-j="${j}" aria-label="${label}"><span class="ph">Write your answer</span></button>`;
-const slots = (q, k) => `<form class="ans" autocomplete="off"><span class="t">Your answer</span><div>${q.p.map((l, j) => { const add = more(q.k?.[j]); return `<div class="slot">${l ? `<b>${esc(l)}</b>` : ""}<div class="wrs">${box(j, `Write your answer to question ${k + 1}${l ? " part " + esc(l) : ""}`)}${add ? `<button type="button" class="add">+ ${add}</button>` : ""}</div><button type="button" class="btn ck1" data-c="1">Check</button><div class="fb" role="status"></div></div>`; }).join("")}</div></form>`;
+const slots = (q, k) => !q.k?.some(Boolean) ? "" : `<form class="ans" autocomplete="off"><span class="t">Your answer</span><div>${q.p.map((l, j) => { if (!q.k[j]) return ""; const add = more(q.k?.[j]); return `<div class="slot" data-j="${j}">${l ? `<b>${esc(l)}</b>` : ""}<div class="wrs">${box(j, `Write your answer to question ${k + 1}${l ? " part " + esc(l) : ""}`)}${add ? `<button type="button" class="add">+ ${add}</button>` : ""}</div><button type="button" class="btn ck1" data-c="1">Check</button><div class="fb" role="status"></div></div>`; }).join("")}</div></form>`;
 const boxes = (slot) => $$(".wr,math-field", slot);
 function addBox(slot) { const f = boxes(slot)[0], t = document.createElement("div"); t.innerHTML = box(f.dataset.j, esc(f.getAttribute("aria-label"))); return t.firstChild; }
 function fill(slot, latex) { // one box for each solution
   const parts = $(".add", slot) ? latex.split(/(?<!\\);/).map((x) => x.trim()).filter(Boolean) : [latex];
   parts.forEach((v, i) => { let b = boxes(slot)[i]; if (!b) { b = addBox(slot); $(".add", slot).before(b); } b.dataset.v = v; showAnswer(b, v); });
 }
-const SAY = { 0: ["no", "Not right yet. Try again, or look at the mark scheme."], 1: ["yes", "Right."], 2: ["half", "The value is right, but not in the form the question asks for."], 3: ["yes", "You marked this right."], 4: ["no", "You marked this wrong."] };
-function feedback(slot, r, msg) { const f = $(".fb", slot); f.className = "fb " + (r == null ? "" : SAY[r][0]); f.textContent = r == null ? msg || "" : r === 0 && msg ? "Not right yet. " + msg : msg || SAY[r][1]; }
+const SAY = { 0: ["no", "Wrong.", "Try again, or look at the mark scheme."], 1: ["yes", "Right!", ""], 2: ["half", "Almost.", "The value is right, but not in the form the question asks for."], 3: ["yes", "Right.", "You marked this yourself."], 4: ["no", "Wrong.", "You marked this yourself."] };
+const MARK = { yes: "✓", no: "✗", half: "!" };
+function feedback(slot, r, msg) { const f = $(".fb", slot); if (r == null) { f.className = "fb" + (msg ? " say" : ""); f.textContent = msg || ""; return; } const [c, head, rest] = r === 0 && /right so far/.test(msg) ? ["half", "Almost.", ""] : SAY[r]; f.className = "fb " + c; f.innerHTML = `<i aria-hidden="true">${MARK[c]}</i><span><strong>${head}</strong> ${esc(msg || rest)}</span>`; }
 function checkPart(b, q, paint) {
-  const slot = b.closest(".slot"), j = [...slot.parentNode.children].indexOf(slot), field = $("math-field", slot);
+  const slot = b.closest(".slot"), j = +slot.dataset.j, field = $("math-field", slot);
   if (field) { field.commit?.(); field.dispatchEvent(new Event("input")); }
   const a = S.answers[q.id]?.[j] || "", key = q.k?.[j]; let out;
-  if (b.dataset.self) out = { r: +b.dataset.self };
-  else if (!key) {
-    feedback(slot, null); $(".fb", slot).innerHTML = `Check this part with the mark scheme. Were you right? <button type="button" class="btn q" data-self="3">Yes</button> <button type="button" class="btn q" data-self="4">No</button>`; return;
-  } else if (!a) return feedback(slot, null, "Write your answer first.");
+  if (!key) return;
+  if (!a) return feedback(slot, null, "Write your answer first.");
   else { try { out = check(key, a); } catch (e) { console.error(e); out = { r: null, msg: "We could not check that. Please compare it with the mark scheme." }; } }
   feedback(slot, out.r, out.msg); if (out.r == null) return;
   if (field && out.r === 1) field.blur(); // otherwise it stays open, ready for another try
   const res = (S.res[q.id] ||= []), same = res[j] === out.r; res[j] = out.r;
   if (!same) dirty.log.push({ i: q.id, p: j, a, r: out.r, t: Date.now(), n: rid() }); // pressing Check twice on the same answer counts once
-  if (!S.done[q.id] && q.p.every((_, x) => [1, 3, 4].includes(res[x]))) mark("done", q.id, true);
+  if (!S.done[q.id] && q.p.every((_, x) => !q.k?.[x] || [1, 3, 4].includes(res[x]))) mark("done", q.id, true);
   clearTimeout(flushTimer); flushTimer = setTimeout(flush, 700); paint();
 }
 async function showAnswer(b, latex) {
@@ -333,12 +332,12 @@ async function assignDo(id) {
   const h = location.hash; page(`<p class="msg" id="aw">Loading…</p>`);
   try { const { assignment: a } = await api("assignments/" + id); if (gone(h)) return;
     document.title = `${a.title} | Edexcel question bank`;
-    questions(a.qs.map((x) => Q[x]).filter(Boolean), `<section class="hero"><div class="w">${crumb([["Units", "#/"], ["Assignment"]])}<h1>${esc(a.title)} <small>Due ${day(a.due)}</small></h1><p>Write each answer and press Check. A question counts as done when every part is right, or when you press Mark done.</p></div></section>`, "", null, true);
+    questions(a.qs.map((x) => Q[x]).filter(Boolean), `<section class="hero"><div class="w">${crumb([["Units", "#/"], ["Assignment"]])}<h1>${esc(a.title)} <small>Due ${day(a.due)}</small></h1><p>Write each answer and press Check. A question counts as done when all its answers are right. For proofs, sketches and explanations, press Mark done when you finish.</p></div></section>`, "", null, true);
   } catch (e) { fail("#aw")(e); }
 }
 // How one question went, from the list of tries
 function outcome(q, log, done) {
-  const parts = q.p.map((_, j) => log.filter((x) => x.p === j)), tries = parts.flat(); if (!tries.length) return done ? ["done", "Done, not checked", "•"] : ["none", "Not started", ""];
+  const parts = q.p.map((_, j) => j).filter((j) => q.k?.[j]).map((j) => log.filter((x) => x.p === j)), tries = parts.flat(); if (!tries.length) return done ? ["done", "Done, not checked", "•"] : ["none", "Not started", ""];
   const good = parts.every((p) => [1, 3].includes(p.at(-1)?.r)), first = parts.every((p) => [1, 3].includes(p[0]?.r));
   return good ? (first ? ["yes", "Right first time", "✓"] : ["later", "Right after more than one try", "✓"]) : parts.some((p) => p.length && ![1, 3].includes(p.at(-1).r)) ? ["no", "Not right yet", "✗"] : ["part", "Started", "…"];
 }
@@ -386,10 +385,11 @@ async function route() {
   window.mathVirtualKeyboard?.hide();
   urls.splice(0).forEach(URL.revokeObjectURL);
   if (!me) { D = null; return loginPage(); }
+  if (D && Date.now() - loaded > 18e5) D = null; // a page left open picks up new answers
   if (!D) {
     app.innerHTML = `<p id="msg">Loading…</p>`;
 let d; try { d = await loadQuestions(); } catch (e) { app.innerHTML = `<p id="msg">${esc(e.message)}</p>${me ? '<p class="msg"><button class="btn q" id="out">Sign out</button></p>' : ""}`; if ($("#out")) $("#out").onclick = async () => { await api("logout", {}); me = null; route(); }; return; }
-    D = d; Q = {};
+    D = d; Q = {}; loaded = Date.now();
     for (const u of D.units) for (const t of u.topics) t.qs.forEach((q, i) => (Q[q.id] = Object.assign(q, { u, t, n: i + 1 })));
   }
   scrollTo(0, 0);
