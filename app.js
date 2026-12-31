@@ -61,15 +61,32 @@ function loginPage() {
 <form><h2>${code ? "Teacher: open the question bank" : "Sign in"}</h2>${code ? "<p>Sign in with the teacher email and password of your practice hub. You need this link only once.</p>" : ""}
 <label class="f">${code ? "Teacher email" : "Username"}<input name="username" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
 <label class="f">Password<input name="password" type="password" required autocomplete="current-password"></label>
-<p class="err" role="alert"></p><button class="btn" type="submit">Sign in</button>${code ? "" : "<p>Your account works only on the first device you sign in on. For a new device or a new password, ask your teacher.</p>"}</form></div>`;
+<p class="err" role="alert"></p><button class="btn" type="submit">Sign in</button>${code ? "" : "<p>Your account works only on the first device you sign in on. For a new device or a new password, ask your teacher.</p>"}${!code && IOS && !isApp() ? `<p class="tip"><b>Want it as an app?</b> Add it before you sign in. ${IOSTEPS} Then open the app and sign in there.</p>` : ""}${installBtn()}</form></div>`;
   onSubmit($("form"), async (d) => { take(await api("login", { ...d, code })); if (code) history.replaceState(null, "", "#/"); route(); });
+}
+
+/* Installing the site as an app. In Chrome and Edge the app shares the browser's storage, so it is the same device for the
+   one-device lock. On an iPhone or iPad the Home Screen app has its own storage, so it counts as a different device. */
+let ask = null;
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isApp = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+const paintInstall = () => $$("[data-install]").forEach((b) => { b.hidden = !ask || isApp(); });
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); ask = e; paintInstall(); });
+addEventListener("appinstalled", () => { ask = null; paintInstall(); toast("The app is installed. Open it from its icon."); });
+document.addEventListener("click", async (e) => { if (!e.target.closest?.("[data-install]") || !ask) return; const x = ask; ask = null; paintInstall(); await x.prompt(); });
+const installBtn = (c = "q") => `<button type="button" class="btn ${c}" data-install${ask && !isApp() ? "" : " hidden"}>Install the app</button>`;
+const IOSTEPS = "In Safari, press Share, then Add to Home Screen.";
+function installHelp() {
+  if (isApp()) return "<p>You are using the app.</p>";
+  if (IOS) return `<p>${IOSTEPS}</p>${me.role === "teacher" ? "<p>Then open the app from its icon and sign in.</p>" : "<p>On an iPhone or iPad, the app counts as a new device. Ask your teacher to reset your device first, then sign in inside the app.</p>"}`;
+  return `<p>Put the question bank on this device with its own icon.</p>${installBtn("")}<p class="note">No button? Open this page in Chrome or Edge, open the browser menu and choose <b>Install</b> or <b>Add to Home screen</b>.${me.role === "teacher" ? "" : " Use the same browser that you already sign in with, because another browser counts as a new device."}</p>`;
 }
 
 const units = () => D.units.filter((u) => me.units.includes(u.id));
 function homePage() {
   document.title = "Edexcel question bank";
   const us = units();
-  page(`<section class="hero"><div class="w"><h1>Choose your unit</h1><p>Hello, ${esc(me.name)}. Pick a unit, then a topic.</p></div></section><main class="w"><div id="todo"></div>${us.length ? Object.entries(GROUP).map(([g, t]) => {
+  page(`<section class="hero"><div class="w"><h1>Choose your unit</h1><p>Hello, ${esc(me.name)}. Pick a unit, then a topic.</p>${installBtn("")}</div></section><main class="w"><div id="todo"></div>${us.length ? Object.entries(GROUP).map(([g, t]) => {
     const a = us.filter((u) => u.group === g);
     return a.length ? `<h2>${t}</h2><div class="units">${a.map((u) => { const qs = u.topics.flatMap((x) => x.qs), d = doneIn(qs); return `<a class="unit" href="#/${u.id}"><b>${u.id}</b><strong>${u.name}</strong><span>${n(u.topics.length, "topic")}, ${n(qs.length, "question")}</span>${bar(d, qs.length)}<span>${d} done</span></a>`; }).join("")}</div>` : "";
   }).join("") : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`);
@@ -214,7 +231,7 @@ async function studentsPage() {
 }
 function accountPage() {
   document.title = "Account | Edexcel question bank";
-  page(`<section class="hero"><div class="w"><h1>Account</h1></div></section><main class="w"><div class="box" style="max-width:520px"><h2>${esc(me.name)}</h2><p>${me.role === "teacher" ? "You sign in with the same email and password as in the practice hub. Change the password on the practice hub's teacher page." : `Your username is <b>${esc(me.username)}</b>. If you need a new password, ask your teacher.`}</p></div></main>`);
+  page(`<section class="hero"><div class="w"><h1>Account</h1></div></section><main class="w"><div class="box" style="max-width:520px"><h2>${esc(me.name)}</h2><p>${me.role === "teacher" ? "You sign in with the same email and password as in the practice hub. Change the password on the practice hub's teacher page." : `Your username is <b>${esc(me.username)}</b>. If you need a new password, ask your teacher.`}</p></div><div class="box" style="max-width:520px"><h2>Install the app</h2>${installHelp()}</div></main>`);
 }
 
 /* answers: a maths box with its own on-screen keyboard (MathLive, kept on this site) */
