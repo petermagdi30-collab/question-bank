@@ -114,3 +114,5 @@ header nav a,header nav button{white-space:nowrap;flex:none}@media(max-width:600
 @media(max-width:900px){header,header .w{display:contents}.hb{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5;background:#fff;padding:6px 16px;border-bottom:1px solid var(--line)}header nav{background:#fff;padding:4px 8px;border-bottom:1px solid var(--line);flex-wrap:wrap;order:0;flex:none;justify-content:flex-start}}
 @media(max-width:600px){.bigs{gap:12px;margin-bottom:32px}.big{padding:24px 10px 22px;border-radius:18px}.big span{font-size:14px}}
 @media(max-width:900px){html{scroll-padding-top:72px}.hb .b{width:auto;padding-left:0}}
+.hb .b{display:flex;align-items:center;gap:10px;line-height:1.2}.hb small{display:block;font-size:14px;font-weight:600;color:var(--mid);white-space:nowrap}.me.h{width:46px;height:46px;border-width:2px;flex:none}@media(max-width:600px){.me.h{width:44px;height:44px}}
+@media(max-width:370px){.hb small{display:none}}

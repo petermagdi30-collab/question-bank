@@ -46,7 +46,7 @@ const photo = (c) => PHOTO ? `<img class="me ${c}" src="${PHOTO}" alt="Mr. Peter
 const head = () => {
   const h = location.hash || "#/", a = h.split("/")[1], here = (k) => (a === k || (k === "bank" && units().some((u) => u.id === a)) ? ' aria-current="page"' : "");
   const links = [["bank", "Question bank"], ["papers", "Past papers"], ...(me.role === "teacher" ? [["students", "Students"]] : [["log", "My answers"]]), ["account", "Account"]];
-  return `<header><div class="w"><div class="hb"><a class="b" href="#/">Peter²</a><a class="asg" href="#/assignments"${here("assignments") || here("a")}>Assignments<b id="an0" hidden></b></a></div><nav aria-label="Main">${links.map(([k, t]) => `<a href="#/${k}"${here(k)}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div></header>`;
+  return `<header><div class="w"><div class="hb"><a class="b" href="#/">${photo("h")}<span>Peter²<small>Mr. Peter Magdy</small></span></a><a class="asg" href="#/assignments"${here("assignments") || here("a")}>Assignments<b id="an0" hidden></b></a></div><nav aria-label="Main">${links.map(([k, t]) => `<a href="#/${k}"${here(k)}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div></header>`;
 };
 // the student's assignments, kept for the number beside the Assignments button on every page
 let mine = null, mineAt = 0;
