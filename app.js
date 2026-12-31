@@ -43,10 +43,16 @@ document.addEventListener("visibilitychange", () => document.hidden && flush(tru
 // the teacher's picture: a square image in this folder; "" shows none
 const PHOTO = "teacher.webp";
 const photo = (c) => PHOTO ? `<img class="me ${c}" src="${PHOTO}" alt="Mr. Peter Magdy" width="560" height="560">` : "";
+const TABS = { // small versions of the home page icons
+  bank: '<path d="M4 6.5 6 6v13l10 1.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" opacity=".65"/><rect x="7" y="2.5" width="14" height="16" rx="2.5" fill="currentColor"/><path d="m10.6 10.6 2.6 2.6 4.6-5" fill="none" stroke="var(--tab)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  papers: '<path d="M6 11V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.500V11M9.5 7h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M2.5 11.500h19l-1.5 8.200A2 2 0 0 1 18 21.300H6a2 2 0 0 1-2-1.600z" fill="currentColor"/>',
+  assignments: '<rect x="4" y="4" width="16" height="17.5" rx="2.5" fill="currentColor"/><rect x="8" y="2" width="8" height="4.5" rx="1.5" fill="currentColor" stroke="var(--tab)" stroke-width="1.5"/><path d="M8 11.500h8M8 16h5" stroke="var(--tab)" stroke-width="2" stroke-linecap="round"/>',
+};
 const head = () => {
   const h = location.hash || "#/", a = h.split("/")[1], here = (k) => (a === k || (k === "bank" && units().some((u) => u.id === a)) ? ' aria-current="page"' : "");
-  const links = [["bank", "Question bank"], ["papers", "Past papers"], ...(me.role === "teacher" ? [["students", "Students"]] : [["log", "My answers"]]), ["account", "Account"]];
-  return `<header><div class="w"><div class="hb"><a class="b" href="#/">${photo("h")}<span>Peter²<small>Mr. Peter Magdy</small></span></a><a class="asg" href="#/assignments"${here("assignments") || here("a")}>Assignments<b id="an0" hidden></b></a></div><nav aria-label="Main">${links.map(([k, t]) => `<a href="#/${k}"${here(k)}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div></header>`;
+  const links = [...(me.role === "teacher" ? [["students", "Students"]] : [["log", "My answers"]]), ["account", "Account"]];
+  const tab = (k, t, more = "") => `<a href="#/${k}"${here(k) || (k === "assignments" ? here("a") : "")}><svg viewBox="0 0 24 24" aria-hidden="true">${TABS[k]}</svg><span>${t}</span>${more}</a>`;
+  return `<header><div class="w"><div class="hb"><a class="b" href="#/">${photo("h")}<span>Peter²<small>Mr. Peter Magdy</small></span></a><nav aria-label="Account">${links.map(([k, t]) => `<a href="#/${k}"${here(k)}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div><nav class="tabs" aria-label="Main">${tab("bank", "Question bank")}${tab("papers", "Past papers")}${tab("assignments", "Assignments", '<b id="an0" hidden></b>')}</nav></div></header>`;
 };
 // the student's assignments, kept for the number beside the Assignments button on every page
 let mine = null, mineAt = 0;
