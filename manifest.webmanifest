@@ -1,8 +1,8 @@
 {
   "id": "/question-bank/",
-  "name": "Edexcel question bank",
-  "short_name": "Question bank",
-  "description": "Mr. Peter Magdy's Edexcel past paper questions by topic, each with its mark scheme.",
+  "name": "Peter²",
+  "short_name": "Peter²",
+  "description": "Edexcel maths with Mr. Peter Magdy: questions by topic and past papers, with mark schemes.",
   "lang": "en",
   "start_url": "./",
   "scope": "./",

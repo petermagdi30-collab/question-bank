@@ -1,4 +1,4 @@
-// Edexcel question bank: the student and teacher pages.
+// Peter², the Edexcel question bank: the student and teacher pages.
 import { check, parseKey } from "./lib/check.mjs";
 import { api as call, file, questions as loadQuestions } from "./backend.js";
 const app = document.getElementById("app"), LV = ["Easy", "Medium", "Hard"], GROUP = { IGCSE: "OL: International GCSE Maths A", AS: "AS: International AS Level" };
@@ -46,7 +46,7 @@ const photo = (c) => PHOTO ? `<img class="me ${c}" src="${PHOTO}" alt="Mr. Peter
 const head = () => {
   const h = location.hash || "#/", a = h.split("/")[1], here = (k) => (a === k || (k === "bank" && units().some((u) => u.id === a)) ? ' aria-current="page"' : "");
   const links = [["bank", "Question bank"], ["papers", "Past papers"], ...(me.role === "teacher" ? [["students", "Students"]] : [["log", "My answers"]]), ["account", "Account"]];
-  return `<header><div class="w"><div class="hb"><a class="b" href="#/">Mr. Peter Magdy</a><a class="asg" href="#/assignments"${here("assignments") || here("a")}>Assignments<b id="an0" hidden></b></a></div><nav aria-label="Main">${links.map(([k, t]) => `<a href="#/${k}"${here(k)}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div></header>`;
+  return `<header><div class="w"><div class="hb"><a class="b" href="#/">Peter²</a><a class="asg" href="#/assignments"${here("assignments") || here("a")}>Assignments<b id="an0" hidden></b></a></div><nav aria-label="Main">${links.map(([k, t]) => `<a href="#/${k}"${here(k)}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div></header>`;
 };
 // the student's assignments, kept for the number beside the Assignments button on every page
 let mine = null, mineAt = 0;
@@ -77,8 +77,8 @@ function onSubmit(f, fn) {
 
 function loginPage() {
   const code = location.hash.match(/^#\/setup\/([\w-]+)$/)?.[1];
-  document.title = "Sign in | Edexcel question bank";
-  app.innerHTML = `<div class="login"><div class="l"><div class="who">${photo("s")}<b>Mr. Peter Magdy</b></div><h1>Edexcel question bank</h1><p>Past paper questions by topic, each with its mark scheme.</p>${curve("#fff", "#bcd5ff", "#3c69c4")}</div>
+  document.title = "Sign in | Peter²";
+  app.innerHTML = `<div class="login"><div class="l"><div class="who">${photo("s")}<b>Mr. Peter Magdy</b></div><h1>Peter²</h1><p>Edexcel maths questions by topic and past papers, with mark schemes.</p>${curve("#fff", "#bcd5ff", "#3c69c4")}</div>
 <form><h2>${code ? "Teacher: open the question bank" : "Sign in"}</h2>${code ? "<p>Sign in with the teacher email and password of your practice hub. You need this link only once.</p>" : ""}
 <label class="f">${code ? "Teacher email" : "Username"}<input name="username" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
 <label class="f">Password<input name="password" type="password" required autocomplete="current-password"></label>
@@ -100,7 +100,7 @@ const IOSTEPS = "In Safari, press Share, then Add to Home Screen.";
 function installHelp() {
   if (isApp()) return "<p>You are using the app.</p>";
   if (IOS) return `<p>${IOSTEPS}</p>${me.role === "teacher" ? "<p>Then open the app from its icon and sign in.</p>" : "<p>On an iPhone or iPad, the app counts as a new device. Ask your teacher to reset your device first, then sign in inside the app.</p>"}`;
-  return `<p>Put the question bank on this device with its own icon.</p>${installBtn("")}<p class="note">No button? Open this page in Chrome or Edge, open the browser menu and choose <b>Install</b> or <b>Add to Home screen</b>.${me.role === "teacher" ? "" : " Use the same browser that you already sign in with, because another browser counts as a new device."}</p>`;
+  return `<p>Put Peter² on this device with its own icon.</p>${installBtn("")}<p class="note">No button? Open this page in Chrome or Edge, open the browser menu and choose <b>Install</b> or <b>Add to Home screen</b>.${me.role === "teacher" ? "" : " Use the same browser that you already sign in with, because another browser counts as a new device."}</p>`;
 }
 
 const units = () => D.units.filter((u) => me.units.includes(u.id));
@@ -109,13 +109,13 @@ const ICONS = {
   papers: '<path d="M10 30a8 8 0 0 1 8-8h22l10 11h34a8 8 0 0 1 8 8v44a8 8 0 0 1-8 8H18a8 8 0 0 1-8-8z" fill="#fff" opacity=".35"/><rect x="26" y="12" width="50" height="62" rx="6" fill="#fff"/><path d="M37 27h28M37 39h28M37 51h16" stroke="#9dbcf0" stroke-width="6" stroke-linecap="round"/><path d="M10 58h82l-6 29a8 8 0 0 1-8 6H24a8 8 0 0 1-8-6z" fill="#d5e5fc"/>',
 };
 function homePage() {
-  document.title = "Edexcel question bank";
+  document.title = "Peter²";
   const us = units(), ps = us.filter((u) => u.papers), tile = (k, t, d) => `<a class="big" href="#/${k}"><svg viewBox="0 0 104 104" aria-hidden="true">${ICONS[k]}</svg><strong>${t}</strong><span>${d}</span></a>`;
   page(`<section class="hero${PHOTO ? " my" : ""}"><div class="w">${photo("l")}<div><h1>Hello, ${esc(me.name)}</h1><p>What would you like to open?</p>${installBtn("")}</div></div></section><main class="w">${us.length ? `<div class="bigs">${tile("bank", "Question bank", "Questions by topic")}${ps.length ? tile("papers", "Past papers", "Full papers and mark schemes") : ""}</div><div id="todo"></div>` : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`);
   if (me.role !== "teacher") myAssignments().then((a) => { if ($("#todo") && a.length) $("#todo").innerHTML = `<h2>Your assignments</h2>${todo(a)}`; }).catch((e) => toast(e.message));
 }
 function bankPage() {
-  document.title = "Question bank | Edexcel question bank";
+  document.title = "Question bank | Peter²";
   const us = units();
   page(`<section class="hero"><div class="w"><h1>Question bank</h1><p>Pick a unit, then a topic.</p></div></section><main class="w">${us.length ? Object.entries(GROUP).map(([g, t]) => {
     const a = us.filter((u) => u.group === g);
@@ -123,7 +123,7 @@ function bankPage() {
   }).join("") : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`);
 }
 async function myAssignPage() {
-  document.title = "Assignments | Edexcel question bank"; const h = location.hash;
+  document.title = "Assignments | Peter²"; const h = location.hash;
   page(`<section class="hero"><div class="w"><h1>Assignments</h1><p>The work your teacher gave you, with the nearest due date first.</p></div></section><main class="w"><div id="al"><p class="msg">Loading…</p></div></main>`);
   try { const a = await myAssignments(true); if (gone(h)) return; $("#al").innerHTML = a.length ? todo(a) : `<p class="msg">You have no assignments yet.</p>`; } catch (e) { fail("#al")(e); }
 }
@@ -133,7 +133,7 @@ const late = (d) => d < today();
 const when = (t) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const href = (x) => `#/${x.u.id}/${x.t.n}/${x.n}`;
 function unitPage(u) {
-  document.title = `${u.id} topics | Edexcel question bank`;
+  document.title = `${u.id} topics | Peter²`;
   page(`<section class="hero"><div class="w">${crumb([["Question bank", "#/bank"], [u.id]])}<h1>${u.name} (${u.id}) <small>Choose a topic</small></h1></div></section><main class="w"><ol class="topics">${u.topics.map((t) => { const d = doneIn(t.qs); return `<li><a href="#/${u.id}/${t.n}"><b>${t.n}</b><strong>${esc(t.name)}</strong><span>${n(t.qs.length, "question")}</span><span class="p">${bar(d, t.qs.length)}${d} of ${t.qs.length} done</span></a></li>`; }).join("")}</ol></main>`);
 }
 
@@ -221,7 +221,7 @@ const ticked = (f) => { const a = $$("[name=unit]:checked", f).map((x) => x.valu
 const creds = (a) => `<table class="cred"><tr><th>Name</th><th>Username</th><th>Password</th></tr>${a.map((x) => `<tr><td>${esc(x.name)}</td><td class="mono">${esc(x.username)}</td><td class="mono">${esc(x.password)}</td></tr>`).join("")}</table><button class="btn q" id="copy" type="button">Copy the list</button>`;
 const bindCopy = (a) => { $("#copy").onclick = async (e) => { try { await navigator.clipboard.writeText(a.map((x) => `${x.name}\nWebsite: ${location.origin + location.pathname}\nUsername: ${x.username}\nPassword: ${x.password}`).join("\n\n")); e.target.textContent = "Copied"; } catch { toast("Copying was blocked. Please select the list and copy it."); } }; };
 async function studentsPage() {
-  document.title = "Students | Edexcel question bank";
+  document.title = "Students | Peter²";
   page(`<section class="hero"><div class="w"><h1>Students</h1><p>Add your students here. Each one gets a username and a password, and the account works only on the first device they sign in on.</p></div></section><main class="w"><div id="made"></div><form class="box" id="add"><h2>Add students</h2><label class="f">Names, one student on each line<textarea name="names" required placeholder="Sara Ahmed&#10;Omar Hany"></textarea></label>${unitPick([]).replace("this student", "these students")}<p class="err" role="alert"></p><button class="btn" type="submit">Create usernames and passwords</button></form><div class="box"><h2 id="ch">Your students</h2><div id="stu"><p class="msg">Loading…</p></div></div></main>`);
   let list = [];
   const load = async () => { list = (await api("students")).students; draw(); };
@@ -261,7 +261,7 @@ async function studentsPage() {
   load().catch((e) => { if ($("#stu")) $("#stu").innerHTML = `<p class="msg">${esc(e.message)}</p>`; });
 }
 function accountPage() {
-  document.title = "Account | Edexcel question bank";
+  document.title = "Account | Peter²";
   page(`<section class="hero"><div class="w"><h1>Account</h1></div></section><main class="w"><div class="box" style="max-width:520px"><h2>${esc(me.name)}</h2><p>${me.role === "teacher" ? "You sign in with the same email and password as in the practice hub. Change the password on the practice hub's teacher page." : `Your username is <b>${esc(me.username)}</b>. If you need a new password, ask your teacher.`}</p></div><div class="box" style="max-width:520px"><h2>Install the app</h2>${installHelp()}</div></main>`);
 }
 
@@ -336,14 +336,14 @@ function showTray() { $("#tray")?.remove(); if (me?.role !== "teacher" || !tray.
 const fail = (sel) => (e) => { if ($(sel)) $(sel).innerHTML = `<p class="msg">${esc(e.message)}</p>`; };
 const gone = (h) => location.hash !== h;
 async function assignList() {
-  document.title = "Assignments | Edexcel question bank"; const h = location.hash;
+  document.title = "Assignments | Peter²"; const h = location.hash;
   page(`<section class="hero"><div class="w"><h1>Assignments</h1><p>Give your students questions to do, with a due date, and see how they did.</p></div></section><main class="w"><p class="act"><a class="btn" href="#/assignments/new">New assignment</a></p><div id="al"><p class="msg">Loading…</p></div></main>`);
   try { const { assignments: a } = await api("assignments"); if (gone(h)) return;
     $("#al").innerHTML = a.length ? `<div class="asl">${a.map((x) => `<a class="as" href="#/a/${x.id}"><strong>${esc(x.title)}</strong><span>Due ${day(x.due)}</span><span>${n(x.qs.length, "question")}</span><span class="p">${bar(x.finished, x.to.length)}${x.finished} of ${n(x.to.length, "student")} finished</span></a>`).join("")}</div>` : `<p class="msg">No assignments yet.</p>`;
   } catch (e) { fail("#al")(e); }
 }
 async function assignForm(id) {
-  document.title = "Assignment | Edexcel question bank"; const h = location.hash;
+  document.title = "Assignment | Peter²"; const h = location.hash;
   page(`<section class="hero"><div class="w">${crumb([["Assignments", "#/assignments"], [id ? "Edit" : "New"]])}<h1>${id ? "Edit assignment" : "New assignment"}</h1></div></section><main class="w" id="am"><p class="msg">Loading…</p></main>`);
   let list, old, qs, to;
   try { [list, old] = await Promise.all([api("students").then((x) => x.students), id ? api("assignments/" + id).then((x) => x.assignment) : null]); } catch (e) { return fail("#am")(e); }
@@ -379,7 +379,7 @@ async function assignForm(id) {
 async function assignDo(id) {
   const h = location.hash; page(`<p class="msg" id="aw">Loading…</p>`);
   try { const { assignment: a } = await api("assignments/" + id); if (gone(h)) return;
-    document.title = `${a.title} | Edexcel question bank`;
+    document.title = `${a.title} | Peter²`;
     questions(a.qs.map((x) => Q[x]).filter(Boolean), `<section class="hero"><div class="w">${crumb([["Assignments", "#/assignments"], [a.title]])}<h1>${esc(a.title)} <small>Due ${day(a.due)}</small></h1><p>Write each answer and press Check. A question counts as done when all its answers are right. For proofs, sketches and explanations, press Mark done when you finish.</p></div></section>`, "", null, true);
   } catch (e) { fail("#aw")(e); }
 }
@@ -392,7 +392,7 @@ function outcome(q, log, done) {
 async function assignResults(id) {
   const h = location.hash; page(`<section class="hero"><div class="w">${crumb([["Assignments", "#/assignments"], ["Results"]])}<h1 id="rt">Results</h1><p id="rp"></p></div></section><main class="w" id="rm"><p class="msg">Loading…</p></main>`);
   try { const { assignment: a, students } = await api("assignments/" + id); if (gone(h)) return;
-    document.title = `${a.title} | Edexcel question bank`; $("#rt").textContent = a.title; $("#rp").textContent = `Due ${day(a.due)}. ${n(a.qs.length, "question")}, ${n(students.length, "student")}.`;
+    document.title = `${a.title} | Peter²`; $("#rt").textContent = a.title; $("#rp").textContent = `Due ${day(a.due)}. ${n(a.qs.length, "question")}, ${n(students.length, "student")}.`;
     const qs = a.qs.map((x) => Q[x]).filter(Boolean), wrong = qs.map(() => 0);
     const rows = students.map((s) => { let d = 0, last = 0; const cells = qs.map((q, i) => { const o = outcome(q, s.log.filter((x) => x.i === q.id), s.done[q.id]); if (s.done[q.id]) { d++; last = Math.max(last, s.done[q.id]); } if (o[0] === "no" || o[0] === "later") wrong[i]++; return `<td class="o ${o[0]}" title="${o[1]}"><span aria-hidden="true">${o[2]}</span><span class="sr">${o[1]}</span></td>`; }).join("");
       const end = new Date(a.due + "T23:59:59").getTime(), all = d === qs.length;
@@ -403,7 +403,7 @@ async function assignResults(id) {
 
 /* the log of answers and mistakes */
 async function logPage(name) {
-  document.title = "Answers | Edexcel question bank"; const h = location.hash, own = name === null;
+  document.title = "Answers | Peter²"; const h = location.hash, own = name === null;
   page(`<section class="hero"><div class="w">${own ? "" : crumb([["Students", "#/students"], ["Answers"]])}<h1 id="ln">${own ? "My answers" : "Answers"}</h1><p id="lp">Every answer checked on the site, with the mistakes.</p></div></section><main class="w" id="lm"><p class="msg">Loading…</p></main>`);
   try {
     if (own) await flush();
@@ -432,7 +432,7 @@ ${weak.length ? `<div class="box tb"><h2>Mistakes by topic</h2><table class="res
 /* past papers: whole papers as PDFs, locked like the question files and drawn on the page with PDF.js */
 const paperName = (x) => `${x.s} ${x.y}${x.r ? " (R)" : ""}${x.k ? " " + x.k : ""}`;
 function papersPage(u) {
-  document.title = "Past papers | Edexcel question bank";
+  document.title = "Past papers | Peter²";
   const us = units().filter((x) => x.papers), ys = [...new Set(u.papers.map((x) => x.y))].sort((a, b) => b - a);
   page(`<section class="hero"><div class="w"><h1>Past papers</h1><p>Whole papers from ${ys.at(-1)} to ${ys[0]}, each with its mark scheme.</p><nav class="seg pu" aria-label="Unit">${us.map((x) => `<a href="#/papers/${x.id}"${x === u ? ' aria-current="page"' : ""}>${x.id}</a>`).join("")}</nav></div></section>
 <main class="w"><h2>${u.id}: ${esc(u.name)}</h2>${ys.map((y) => `<section class="py"><h3>${y}</h3><ul>${u.papers.filter((x) => x.y === y).map((x) => `<li><strong>${esc(paperName(x))}</strong><span>${[["q", "Question paper"], ["m", "Mark scheme"]].filter(([k]) => x[k]).map(([k, t]) => `<a class="btn q" href="#/papers/${u.id}/${x.id}/${k}" aria-label="${t}, ${esc(paperName(x))}">${t}</a>`).join("")}</span></li>`).join("")}</ul></section>`).join("")}</main>`);
@@ -441,7 +441,7 @@ let PJ, pdf = null;
 const pdfjs = () => (PJ ||= import("./lib/pdf/pdf.min.mjs").then((m) => { m.GlobalWorkerOptions.workerSrc = new URL("lib/pdf/pdf.worker.min.mjs", document.baseURI).href; return m; }).catch((e) => { PJ = null; throw e; }));
 async function paperPage(u, x, k) {
   const h = location.hash, t = k === "m" ? "Mark scheme" : "Question paper", name = `${u.id} ${paperName(x)}`;
-  document.title = `${name}, ${t.toLowerCase()} | Edexcel question bank`;
+  document.title = `${name}, ${t.toLowerCase()} | Peter²`;
   page(`<section class="hero pv"><div class="w">${crumb([["Past papers", "#/papers/" + u.id], [name]])}<h1>${esc(name)}</h1><div class="pb"><nav class="seg pu" aria-label="Show">${[["q", "Question paper"], ["m", "Mark scheme"]].filter(([z]) => x[z]).map(([z, l]) => `<a href="#/papers/${u.id}/${x.id}/${z}"${z === k ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</nav><a class="btn q" id="dl" hidden>Download PDF</a></div></div></section><main class="w" id="pg"><p class="msg">Loading the paper…</p></main>`);
   try {
     const [m, b] = await Promise.all([pdfjs(), file(u.id, `${u.id}-${x.id}-${k}.bin`, x[k])]); if (location.hash !== h) return;
