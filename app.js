@@ -25,7 +25,7 @@ function toast(t) { $("#toast")?.remove(); document.body.insertAdjacentHTML("bef
 function take(j) { me = j.user; S = { done: j.done || {}, saved: j.saved || {}, answers: j.answers || {}, res: j.res || {}, levels: j.levels || {} }; try { tray = me?.role === "teacher" ? JSON.parse(localStorage.getItem("qb_tray") || "[]") : []; } catch { tray = []; } }
 
 /* progress is sent in small batches, and kept to retry if the connection drops */
-function mark(kind, id, on) { on ? (S[kind][id] = on === true ? 1 : on) : delete S[kind][id]; dirty[kind][id] = S[kind][id] || 0; clearTimeout(flushTimer); flushTimer = setTimeout(flush, 700); }
+function mark(kind, id, on) { on ? (S[kind][id] = on === true ? 1 : on) : delete S[kind][id]; dirty[kind][id] = S[kind][id] || 0; if (kind === "done") badge(); clearTimeout(flushTimer); flushTimer = setTimeout(flush, 700); }
 async function flush(last = false) {
   clearTimeout(flushTimer);
   if (!me || !Object.values(dirty).some((x) => (Array.isArray(x) ? x.length : Object.keys(x).length))) return sending;
@@ -43,11 +43,29 @@ document.addEventListener("visibilitychange", () => document.hidden && flush(tru
 // the teacher's picture: a square image in this folder; "" shows none
 const PHOTO = "teacher.webp";
 const photo = (c) => PHOTO ? `<img class="me ${c}" src="${PHOTO}" alt="Mr. Peter Magdy" width="560" height="560">` : "";
-const head = () => `<header><div class="w"><a class="b" href="#/">Mr. Peter Magdy</a><nav aria-label="Main">${[["#/", "Units"], ...(D?.units.some((u) => u.papers) ? [["#/papers", "Past papers"]] : []), ...(me.role === "teacher" ? [["#/students", "Students"], ["#/assignments", "Assignments"]] : [["#/log", "My answers"]]), ["#/account", "Account"]].map(([h, t]) => `<a href="${h}"${(location.hash || "#/") === h || (h === "#/papers" && location.hash.startsWith(h + "/")) ? ' aria-current="page"' : ""}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div></header>`;
+const head = () => {
+  const h = location.hash || "#/", a = h.split("/")[1], here = (k) => (a === k || (k === "bank" && units().some((u) => u.id === a)) ? ' aria-current="page"' : "");
+  const links = [["bank", "Question bank"], ["papers", "Past papers"], ...(me.role === "teacher" ? [["students", "Students"]] : [["log", "My answers"]]), ["account", "Account"]];
+  return `<header><div class="w"><div class="hb"><a class="b" href="#/">Mr. Peter Magdy</a><a class="asg" href="#/assignments"${here("assignments") || here("a")}>Assignments<b id="an0" hidden></b></a></div><nav aria-label="Main">${links.map(([k, t]) => `<a href="#/${k}"${here(k)}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div></header>`;
+};
+// the student's assignments, kept for the number beside the Assignments button on every page
+let mine = null, mineAt = 0;
+const left = (x) => x.qs.filter((q) => Q[q] && !S.done[q]).length;
+const badge = () => { const b = $("#an0"); if (!b || !mine) return; const k = mine.filter(left).length; b.hidden = !k; b.textContent = k; b.setAttribute("aria-label", `${k} to do`); };
+async function myAssignments(fresh) {
+  if (fresh || !mine || Date.now() - mineAt > 12e4) { const u = me.username, a = (await api("assignments")).assignments; if (me?.username !== u) return []; mine = a.filter((x) => x.qs.some((q) => Q[q])); mineAt = Date.now(); }
+  badge(); return mine;
+}
+const todo = (a) => {
+  const now = a.filter(left).sort((x, y) => (x.due < y.due ? -1 : 1)), old = a.filter((x) => !left(x)), all = (x) => x.qs.filter((q) => Q[q]).length;
+  const row = (x) => { const l = left(x), t = all(x); return `<a class="as${l && late(x.due) ? " late" : ""}" href="#/a/${x.id}"><strong>${esc(x.title)}</strong><span>${l ? `${late(x.due) ? "Was due" : "Due"} ${day(x.due)}` : "Finished"}</span><span class="p">${bar(t - l, t)}${t - l} of ${t} done</span></a>`; };
+  return `${now.length ? `<div class="asl">${now.map(row).join("")}</div>` : `<p class="note">You have finished all your assignments.</p>`}${old.length ? `<details class="old"><summary>Finished (${old.length})</summary><div class="asl">${old.map(row).join("")}</div></details>` : ""}`;
+};
 const crumb = (a) => `<nav aria-label="Breadcrumb"><ul class="crumb">${a.map(([t, h]) => `<li>${h ? `<a href="${h}">${esc(t)}</a>` : `<span aria-current="page">${esc(t)}</span>`}</li>`).join("")}</ul></nav>`;
 const page = (html) => {
-  app.innerHTML = head() + html;
-  $("#out").onclick = async () => { await flush(); try { await api("logout", {}); } catch (e) { return toast(e.message); } me = null; dirty = clean(); location.hash = "#/"; route(); };
+  app.innerHTML = head() + html; badge();
+  if (me.role !== "teacher") myAssignments().catch(() => {}); // the page still works without the number
+  $("#out").onclick = async () => { await flush(); try { await api("logout", {}); } catch (e) { return toast(e.message); } me = null; mine = null; dirty = clean(); location.hash = "#/"; route(); };
 };
 const bar = (d, t) => `<span class="bar"><i style="width:${t ? (100 * d) / t : 0}%"></i></span>`;
 const doneIn = (qs) => qs.filter((q) => S.done[q.id]).length;
@@ -86,19 +104,28 @@ function installHelp() {
 }
 
 const units = () => D.units.filter((u) => me.units.includes(u.id));
+const ICONS = {
+  bank: '<rect x="14" y="20" width="58" height="72" rx="8" fill="#fff" opacity=".35" transform="rotate(-9 43 56)"/><rect x="30" y="16" width="60" height="76" rx="8" fill="#fff"/><path d="M42 34h36M42 47h24" stroke="#9dbcf0" stroke-width="6" stroke-linecap="round"/><path d="M41 70l9 9 22-22" fill="none" stroke="#1b7a4b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>',
+  papers: '<path d="M10 30a8 8 0 0 1 8-8h22l10 11h34a8 8 0 0 1 8 8v44a8 8 0 0 1-8 8H18a8 8 0 0 1-8-8z" fill="#fff" opacity=".35"/><rect x="26" y="12" width="50" height="62" rx="6" fill="#fff"/><path d="M37 27h28M37 39h28M37 51h16" stroke="#9dbcf0" stroke-width="6" stroke-linecap="round"/><path d="M10 58h82l-6 29a8 8 0 0 1-8 6H24a8 8 0 0 1-8-6z" fill="#d5e5fc"/>',
+};
 function homePage() {
   document.title = "Edexcel question bank";
+  const us = units(), ps = us.filter((u) => u.papers), tile = (k, t, d) => `<a class="big" href="#/${k}"><svg viewBox="0 0 104 104" aria-hidden="true">${ICONS[k]}</svg><strong>${t}</strong><span>${d}</span></a>`;
+  page(`<section class="hero${PHOTO ? " my" : ""}"><div class="w">${photo("l")}<div><h1>Hello, ${esc(me.name)}</h1><p>What would you like to open?</p>${installBtn("")}</div></div></section><main class="w">${us.length ? `<div class="bigs">${tile("bank", "Question bank", "Questions by topic")}${ps.length ? tile("papers", "Past papers", "Full papers and mark schemes") : ""}</div><div id="todo"></div>` : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`);
+  if (me.role !== "teacher") myAssignments().then((a) => { if ($("#todo") && a.length) $("#todo").innerHTML = `<h2>Your assignments</h2>${todo(a)}`; }).catch((e) => toast(e.message));
+}
+function bankPage() {
+  document.title = "Question bank | Edexcel question bank";
   const us = units();
-  page(`<section class="hero${PHOTO ? " my" : ""}"><div class="w">${photo("l")}<div><h1>Choose your unit</h1><p>Hello, ${esc(me.name)}. Pick a unit, then a topic.</p>${installBtn("")}</div></div></section><main class="w"><div id="todo"></div>${us.length ? Object.entries(GROUP).map(([g, t]) => {
+  page(`<section class="hero"><div class="w"><h1>Question bank</h1><p>Pick a unit, then a topic.</p></div></section><main class="w">${us.length ? Object.entries(GROUP).map(([g, t]) => {
     const a = us.filter((u) => u.group === g);
     return a.length ? `<h2>${t}</h2><div class="units">${a.map((u) => { const qs = u.topics.flatMap((x) => x.qs), d = doneIn(qs); return `<a class="unit" href="#/${u.id}"><b>${u.id}</b><strong>${u.name}</strong><span>${n(u.topics.length, "topic")}, ${n(qs.length, "question")}</span>${bar(d, qs.length)}<span>${d} done</span></a>`; }).join("")}</div>` : "";
   }).join("") : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`);
-  if (me.role !== "teacher") api("assignments").then(({ assignments: a }) => {
-    if (!$("#todo") || !a.length) return;
-    const left = (x) => x.qs.filter((q) => !S.done[q]).length, now = a.filter((x) => left(x)).sort((x, y) => (x.due < y.due ? -1 : 1)), old = a.filter((x) => !left(x));
-    const row = (x) => `<a class="as${left(x) && late(x.due) ? " late" : ""}" href="#/a/${x.id}"><strong>${esc(x.title)}</strong><span>${left(x) ? `${late(x.due) ? "Was due" : "Due"} ${day(x.due)}` : "Finished"}</span><span class="p">${bar(x.qs.length - left(x), x.qs.length)}${x.qs.length - left(x)} of ${x.qs.length} done</span></a>`;
-    $("#todo").innerHTML = `<h2>Your assignments</h2>${now.length ? `<div class="asl">${now.map(row).join("")}</div>` : `<p class="note">You have finished all your assignments.</p>`}${old.length ? `<details class="old"><summary>Finished (${old.length})</summary><div class="asl">${old.map(row).join("")}</div></details>` : ""}`;
-  }).catch((e) => toast(e.message));
+}
+async function myAssignPage() {
+  document.title = "Assignments | Edexcel question bank"; const h = location.hash;
+  page(`<section class="hero"><div class="w"><h1>Assignments</h1><p>The work your teacher gave you, with the nearest due date first.</p></div></section><main class="w"><div id="al"><p class="msg">Loading…</p></div></main>`);
+  try { const a = await myAssignments(true); if (gone(h)) return; $("#al").innerHTML = a.length ? todo(a) : `<p class="msg">You have no assignments yet.</p>`; } catch (e) { fail("#al")(e); }
 }
 const day = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -107,7 +134,7 @@ const when = (t) => new Date(t).toLocaleString("en-GB", { day: "numeric", month:
 const href = (x) => `#/${x.u.id}/${x.t.n}/${x.n}`;
 function unitPage(u) {
   document.title = `${u.id} topics | Edexcel question bank`;
-  page(`<section class="hero"><div class="w">${crumb([["Units", "#/"], [u.id]])}<h1>${u.name} (${u.id}) <small>Choose a topic</small></h1></div></section><main class="w"><ol class="topics">${u.topics.map((t) => { const d = doneIn(t.qs); return `<li><a href="#/${u.id}/${t.n}"><b>${t.n}</b><strong>${esc(t.name)}</strong><span>${n(t.qs.length, "question")}</span><span class="p">${bar(d, t.qs.length)}${d} of ${t.qs.length} done</span></a></li>`; }).join("")}</ol></main>`);
+  page(`<section class="hero"><div class="w">${crumb([["Question bank", "#/bank"], [u.id]])}<h1>${u.name} (${u.id}) <small>Choose a topic</small></h1></div></section><main class="w"><ol class="topics">${u.topics.map((t) => { const d = doneIn(t.qs); return `<li><a href="#/${u.id}/${t.n}"><b>${t.n}</b><strong>${esc(t.name)}</strong><span>${n(t.qs.length, "question")}</span><span class="p">${bar(d, t.qs.length)}${d} of ${t.qs.length} done</span></a></li>`; }).join("")}</ol></main>`);
 }
 
 async function bin(u, t, k) {
@@ -121,7 +148,7 @@ async function pictures(xs, k) { // questions can come from several topics
 function topicPage(u, t, go) {
   document.title = `${t.name} | ${u.id}`;
   const i = u.topics.indexOf(t), prev = u.topics[i - 1], next = u.topics[i + 1], years = t.qs.map((q) => q.s.match(/20\d\d/)[0]).sort();
-  questions(t.qs.map((q) => Q[q.id]), `<section class="hero pic"><div class="w"><div>${crumb([["Units", "#/"], [u.id, "#/" + u.id], [t.name]])}<h1>${u.name} (${u.id}) <small>Topic ${t.n}: ${esc(t.name)}</small></h1><p>${n(t.qs.length, "past paper question")} from ${years[0] === years.at(-1) ? years[0] : `${years[0]} to ${years.at(-1)}`}, in order from easiest to hardest.</p></div><img class="art" src="art/${u.id}-${t.n}.webp" alt=""></div></section>`,
+  questions(t.qs.map((q) => Q[q.id]), `<section class="hero pic"><div class="w"><div>${crumb([["Question bank", "#/bank"], [u.id, "#/" + u.id], [t.name]])}<h1>${u.name} (${u.id}) <small>Topic ${t.n}: ${esc(t.name)}</small></h1><p>${n(t.qs.length, "past paper question")} from ${years[0] === years.at(-1) ? years[0] : `${years[0]} to ${years.at(-1)}`}, in order from easiest to hardest.</p></div><img class="art" src="art/${u.id}-${t.n}.webp" alt=""></div></section>`,
     `<div class="next">${prev ? `<a class="btn q" href="#/${u.id}/${prev.n}">Previous: ${esc(prev.name)}</a>` : "<span></span>"}${next ? `<a class="btn" href="#/${u.id}/${next.n}">Next: ${esc(next.name)}</a>` : ""}</div>`, go);
 }
 function questions(qs, hero, foot, go, mixed) {
@@ -353,7 +380,7 @@ async function assignDo(id) {
   const h = location.hash; page(`<p class="msg" id="aw">Loading…</p>`);
   try { const { assignment: a } = await api("assignments/" + id); if (gone(h)) return;
     document.title = `${a.title} | Edexcel question bank`;
-    questions(a.qs.map((x) => Q[x]).filter(Boolean), `<section class="hero"><div class="w">${crumb([["Units", "#/"], ["Assignment"]])}<h1>${esc(a.title)} <small>Due ${day(a.due)}</small></h1><p>Write each answer and press Check. A question counts as done when all its answers are right. For proofs, sketches and explanations, press Mark done when you finish.</p></div></section>`, "", null, true);
+    questions(a.qs.map((x) => Q[x]).filter(Boolean), `<section class="hero"><div class="w">${crumb([["Assignments", "#/assignments"], [a.title]])}<h1>${esc(a.title)} <small>Due ${day(a.due)}</small></h1><p>Write each answer and press Check. A question counts as done when all its answers are right. For proofs, sketches and explanations, press Mark done when you finish.</p></div></section>`, "", null, true);
   } catch (e) { fail("#aw")(e); }
 }
 // How one question went, from the list of tries
@@ -454,8 +481,10 @@ let d; try { d = await loadQuestions(); } catch (e) { app.innerHTML = `<p id="ms
   if (u) return unitPage(u);
   const pu = a === "papers" && (units().find((x) => x.id === b && x.papers) || units().find((x) => x.papers));
   if (pu) { const x = pu.id === b && pu.papers.find((x) => x.id === c); return x ? paperPage(pu, x, k === "m" && x.m ? "m" : "q") : papersPage(pu); }
+  if (a === "bank") return bankPage();
   if (a === "students" && me.role === "teacher") return studentsPage();
   if (a === "assignments" && me.role === "teacher") return b === "new" || b === "edit" ? assignForm(b === "edit" ? c : null) : assignList();
+  if (a === "assignments") return myAssignPage();
   if (a === "a" && b) return me.role === "teacher" ? assignResults(b) : assignDo(b);
   if (a === "log") return logPage(me.role === "teacher" ? decodeURIComponent(b || "") : null);
   if (a === "account") return accountPage();
