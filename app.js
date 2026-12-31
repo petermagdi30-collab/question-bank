@@ -48,11 +48,11 @@ const TABS = { // small versions of the home page icons
   papers: '<path d="M6 11V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.500V11M9.5 7h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M2.5 11.500h19l-1.5 8.200A2 2 0 0 1 18 21.300H6a2 2 0 0 1-2-1.600z" fill="currentColor"/>',
   assignments: '<rect x="4" y="4" width="16" height="17.5" rx="2.5" fill="currentColor"/><rect x="8" y="2" width="8" height="4.5" rx="1.5" fill="currentColor" stroke="var(--tab)" stroke-width="1.5"/><path d="M8 11.500h8M8 16h5" stroke="var(--tab)" stroke-width="2" stroke-linecap="round"/>',
 };
-const head = () => {
+const head = (home) => { // the home page has the same buttons as large icons, so the small ones stay off it
   const h = location.hash || "#/", a = h.split("/")[1], here = (k) => (a === k || (k === "bank" && units().some((u) => u.id === a)) ? ' aria-current="page"' : "");
   const links = [...(me.role === "teacher" ? [["students", "Students"]] : [["log", "My answers"]]), ["account", "Account"]];
   const tab = (k, t, more = "") => `<a href="#/${k}"${here(k) || (k === "assignments" ? here("a") : "")}><svg viewBox="0 0 24 24" aria-hidden="true">${TABS[k]}</svg><span>${t}</span>${more}</a>`;
-  return `<header><div class="w"><div class="hb"><a class="b" href="#/">${photo("h")}<span>Peter²<small>Mr. Peter Magdy</small></span></a><nav aria-label="Account">${links.map(([k, t]) => `<a href="#/${k}"${here(k)}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div><nav class="tabs" aria-label="Main">${tab("bank", "Question bank")}${tab("papers", "Past papers")}${tab("assignments", "Assignments", '<b id="an0" hidden></b>')}</nav></div></header>`;
+  return `<header><div class="w"><div class="hb"><a class="b" href="#/">${photo("h")}<span>Peter²<small>Mr. Peter Magdy</small></span></a><nav aria-label="Account">${links.map(([k, t]) => `<a href="#/${k}"${here(k)}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div>${home ? "" : `<nav class="tabs" aria-label="Main">${tab("bank", "Question bank")}${tab("papers", "Past papers")}${tab("assignments", "Assignments", '<b id="an0" hidden></b>')}</nav>`}</div></header>`;
 };
 // the student's assignments, kept for the number beside the Assignments button on every page
 let mine = null, mineAt = 0;
@@ -68,8 +68,8 @@ const todo = (a) => {
   return `${now.length ? `<div class="asl">${now.map(row).join("")}</div>` : `<p class="note">You have finished all your assignments.</p>`}${old.length ? `<details class="old"><summary>Finished (${old.length})</summary><div class="asl">${old.map(row).join("")}</div></details>` : ""}`;
 };
 const crumb = (a) => `<nav aria-label="Breadcrumb"><ul class="crumb">${a.map(([t, h]) => `<li>${h ? `<a href="${h}">${esc(t)}</a>` : `<span aria-current="page">${esc(t)}</span>`}</li>`).join("")}</ul></nav>`;
-const page = (html) => {
-  app.innerHTML = head() + html; badge();
+const page = (html, home) => {
+  app.innerHTML = head(home) + html; badge();
   if (me.role !== "teacher") myAssignments().catch(() => {}); // the page still works without the number
   $("#out").onclick = signOut;
 };
@@ -113,12 +113,13 @@ function installHelp() {
 const units = () => D.units.filter((u) => me.units.includes(u.id));
 const ICONS = {
   bank: '<rect x="14" y="20" width="58" height="72" rx="8" fill="#fff" opacity=".35" transform="rotate(-9 43 56)"/><rect x="30" y="16" width="60" height="76" rx="8" fill="#fff"/><path d="M42 34h36M42 47h24" stroke="#9dbcf0" stroke-width="6" stroke-linecap="round"/><path d="M41 70l9 9 22-22" fill="none" stroke="#1b7a4b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>',
+  assignments: '<rect x="20" y="16" width="64" height="78" rx="9" fill="#fff"/><rect x="37" y="8" width="30" height="18" rx="6" fill="#ffc63d"/><path d="M47 43h25M47 59h25M47 75h16" stroke="#9dbcf0" stroke-width="6" stroke-linecap="round"/><path d="M31 43l3 3 6-7M31 59l3 3 6-7" fill="none" stroke="#1b7a4b" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="35" cy="75" r="4" fill="#9dbcf0"/>',
   papers: '<path d="M10 30a8 8 0 0 1 8-8h22l10 11h34a8 8 0 0 1 8 8v44a8 8 0 0 1-8 8H18a8 8 0 0 1-8-8z" fill="#fff" opacity=".35"/><rect x="26" y="12" width="50" height="62" rx="6" fill="#fff"/><path d="M37 27h28M37 39h28M37 51h16" stroke="#9dbcf0" stroke-width="6" stroke-linecap="round"/><path d="M10 58h82l-6 29a8 8 0 0 1-8 6H24a8 8 0 0 1-8-6z" fill="#d5e5fc"/>',
 };
 function homePage() {
   document.title = "Peter²";
-  const us = units(), ps = us.filter((u) => u.papers), tile = (k, t, d) => `<a class="big" href="#/${k}"><svg viewBox="0 0 104 104" aria-hidden="true">${ICONS[k]}</svg><strong>${t}</strong><span>${d}</span></a>`;
-  page(`<section class="hero"><div class="w"><div><h1>Hello, ${esc(me.name)}</h1><p>What would you like to open?</p>${installBtn("")}</div></div></section><main class="w">${us.length ? `<div class="bigs">${tile("bank", "Question bank", "Questions by topic")}${ps.length ? tile("papers", "Past papers", "Full papers and mark schemes") : ""}</div><div id="todo"></div>` : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`);
+  const us = units(), ps = us.filter((u) => u.papers), tile = (k, t, d, more = "") => `<a class="big" href="#/${k}"><svg viewBox="0 0 104 104" aria-hidden="true">${ICONS[k]}</svg><strong>${t}${more}</strong><span>${d}</span></a>`;
+  page(`<section class="hero"><div class="w"><div><h1>Hello, ${esc(me.name)}</h1><p>What would you like to open?</p>${installBtn("")}</div></div></section><main class="w">${us.length ? `<div class="bigs">${tile("bank", "Question bank", "Questions by topic")}${ps.length ? tile("papers", "Past papers", "Full papers and mark schemes") : ""}${tile("assignments", "Assignments", me.role === "teacher" ? "Give work and see results" : "Work from your teacher", ' <b id="an0" hidden></b>')}</div><div id="todo"></div>` : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`, true);
   if (me.role !== "teacher") myAssignments().then((a) => { if ($("#todo") && a.length) $("#todo").innerHTML = `<h2>Your assignments</h2>${todo(a)}`; }).catch((e) => toast(e.message));
 }
 function bankPage() {
