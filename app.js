@@ -40,6 +40,9 @@ async function flush(last = false) {
 addEventListener("pagehide", () => flush(true));
 document.addEventListener("visibilitychange", () => document.hidden && flush(true));
 
+// the teacher's picture: a square image in this folder; "" shows none
+const PHOTO = "teacher.webp";
+const photo = (c) => PHOTO ? `<img class="me ${c}" src="${PHOTO}" alt="Mr. Peter Magdy" width="560" height="560">` : "";
 const head = () => `<header><div class="w"><a class="b" href="#/">Mr. Peter Magdy</a><nav aria-label="Main">${[["#/", "Units"], ...(D?.units.some((u) => u.papers) ? [["#/papers", "Past papers"]] : []), ...(me.role === "teacher" ? [["#/students", "Students"], ["#/assignments", "Assignments"]] : [["#/log", "My answers"]]), ["#/account", "Account"]].map(([h, t]) => `<a href="${h}"${(location.hash || "#/") === h || (h === "#/papers" && location.hash.startsWith(h + "/")) ? ' aria-current="page"' : ""}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div></header>`;
 const crumb = (a) => `<nav aria-label="Breadcrumb"><ul class="crumb">${a.map(([t, h]) => `<li>${h ? `<a href="${h}">${esc(t)}</a>` : `<span aria-current="page">${esc(t)}</span>`}</li>`).join("")}</ul></nav>`;
 const page = (html) => {
@@ -57,7 +60,7 @@ function onSubmit(f, fn) {
 function loginPage() {
   const code = location.hash.match(/^#\/setup\/([\w-]+)$/)?.[1];
   document.title = "Sign in | Edexcel question bank";
-  app.innerHTML = `<div class="login"><div class="l"><b>Mr. Peter Magdy</b><h1>Edexcel question bank</h1><p>Past paper questions by topic, each with its mark scheme.</p>${curve("#fff", "#bcd5ff", "#3c69c4")}</div>
+  app.innerHTML = `<div class="login"><div class="l"><div class="who">${photo("s")}<b>Mr. Peter Magdy</b></div><h1>Edexcel question bank</h1><p>Past paper questions by topic, each with its mark scheme.</p>${curve("#fff", "#bcd5ff", "#3c69c4")}</div>
 <form><h2>${code ? "Teacher: open the question bank" : "Sign in"}</h2>${code ? "<p>Sign in with the teacher email and password of your practice hub. You need this link only once.</p>" : ""}
 <label class="f">${code ? "Teacher email" : "Username"}<input name="username" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
 <label class="f">Password<input name="password" type="password" required autocomplete="current-password"></label>
@@ -86,7 +89,7 @@ const units = () => D.units.filter((u) => me.units.includes(u.id));
 function homePage() {
   document.title = "Edexcel question bank";
   const us = units();
-  page(`<section class="hero"><div class="w"><h1>Choose your unit</h1><p>Hello, ${esc(me.name)}. Pick a unit, then a topic.</p>${installBtn("")}</div></section><main class="w"><div id="todo"></div>${us.length ? Object.entries(GROUP).map(([g, t]) => {
+  page(`<section class="hero${PHOTO ? " my" : ""}"><div class="w">${photo("l")}<div><h1>Choose your unit</h1><p>Hello, ${esc(me.name)}. Pick a unit, then a topic.</p>${installBtn("")}</div></div></section><main class="w"><div id="todo"></div>${us.length ? Object.entries(GROUP).map(([g, t]) => {
     const a = us.filter((u) => u.group === g);
     return a.length ? `<h2>${t}</h2><div class="units">${a.map((u) => { const qs = u.topics.flatMap((x) => x.qs), d = doneIn(qs); return `<a class="unit" href="#/${u.id}"><b>${u.id}</b><strong>${u.name}</strong><span>${n(u.topics.length, "topic")}, ${n(qs.length, "question")}</span>${bar(d, qs.length)}<span>${d} done</span></a>`; }).join("")}</div>` : "";
   }).join("") : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`);
