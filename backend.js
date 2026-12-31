@@ -72,6 +72,19 @@ const patch = (p, data, mask = Object.keys(data)) => ({ ...put(p, data), updateM
 const del = (p) => ({ delete: name(p) });
 const commit = (writes, keepalive) => fs(":commit", { writes }, keepalive);
 
+/* a student account belongs to the first browser it is used in; the rules in Firebase check this */
+const DK = "qb_device" + (L ? "_test" : "");
+function deviceKey() {
+  let k = null; try { k = localStorage.getItem(DK); } catch { /* checked below */ }
+  if (!k) { k = [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, "0")).join(""); try { localStorage.setItem(DK, k); } catch { throw new Err(400, "This browser cannot remember your sign-in. Please turn off private browsing, then try again."); } }
+  return k;
+}
+async function claimDevice(u) {
+  const at = JSON.parse(atob(ses.t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).auth_time;
+  try { await commit([put("qb_device/" + u, { key: deviceKey(), at })]); }
+  catch (e) { keep(null); throw e.status === 403 ? new Err(403, "This account is already used on another device. Please ask your teacher to reset it.") : e; }
+}
+
 /* who is signed in */
 let me = null, levels = {};
 const shown = (u, x) => ({ username: u, name: x.name, role: "student", units: x.units || [], course: courseOf(x.units || []), active: x.active !== false, created: x.created || 0, seen: x.seen || null });
@@ -88,8 +101,9 @@ async function who() {
   return shown(u, x);
 }
 const merge = (docs) => { const o = { done: {}, saved: {}, answers: {}, res: {} }; for (const d of docs) for (const f in o) Object.assign(o[f], d?.[f]); return o; };
-async function session() {
+async function session(signingIn) {
   me = await who();
+  if (signingIn && me.role === "student") await claimDevice(me.username);
   if (me.role === "teacher") { const p = await get("qb_progress/teacher"); return { user: me, ...merge([p]), levels }; }
   const [l, ...p] = await Promise.all([get("qb_meta/levels"), ...me.units.map((u) => get(`qb_progress/${me.username}~${u}`))]); levels = l || {};
   if (Date.now() - (me.seen || 0) > 36e5) commit([patch("qb_users/" + me.username, { seen: Date.now() })]).catch(() => {});
@@ -132,8 +146,8 @@ async function addStudents(b) {
 }
 const allProgress = async () => { const by = {}; for (const p of await list("qb_progress")) if (p.$ !== "teacher") (by[p.user] ||= []).push(p); return Object.fromEntries(Object.entries(by).map(([u, d]) => [u, merge(d)])); };
 async function listStudents() {
-  const [us, ps] = await Promise.all([list("qb_users"), allProgress()]);
-  return { students: us.map((x) => { const by = {}; for (const id of Object.keys(ps[x.$]?.done || {})) by[id.slice(0, 2)] = (by[id.slice(0, 2)] || 0) + 1; return { ...shown(x.$, x), done: by }; }).sort((a, b) => a.name.localeCompare(b.name)) };
+  const [us, ps, dv] = await Promise.all([list("qb_users"), allProgress(), list("qb_device")]), has = new Set(dv.map((x) => x.$));
+  return { students: us.map((x) => { const by = {}; for (const id of Object.keys(ps[x.$]?.done || {})) by[id.slice(0, 2)] = (by[id.slice(0, 2)] || 0) + 1; return { ...shown(x.$, x), done: by, device: has.has(x.$) }; }).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 async function student(u) { const x = await get("qb_users/" + cleanUser(u)); if (!x) throw new Err(404, "No student with that username."); return x; }
 async function changeStudent(u, b, remove) {
@@ -141,10 +155,11 @@ async function changeStudent(u, b, remove) {
   if (remove) {
     try { await account("delete", { idToken: (await known()).idToken }); } catch (e) { if (e.status !== 401) throw e; }
     const [p, l] = await Promise.all([query("qb_progress", "user", "EQUAL", u), query("qb_log", "user", "EQUAL", u)]);
-    await commit([del("qb_users/" + u), del("qb_secrets/" + u), ...p.map((d) => del("qb_progress/" + decodeURIComponent(d.$))), ...l.map((d) => del("qb_log/" + decodeURIComponent(d.$)))]);
+    await commit([del("qb_users/" + u), del("qb_secrets/" + u), del("qb_device/" + u), ...p.map((d) => del("qb_progress/" + decodeURIComponent(d.$))), ...l.map((d) => del("qb_log/" + decodeURIComponent(d.$)))]);
     return { ok: true };
   }
   if (b.password !== undefined) { const j = await known(); await account("update", { idToken: j.idToken, password: cleanPw(b.password), returnSecureToken: false }); await commit([put("qb_secrets/" + u, { password: b.password })]); return { ok: true }; }
+  if (b.device === "reset") { await commit([del("qb_device/" + u)]); return { ok: true }; }
   const d = {}; if (b.active !== undefined) d.active = !!b.active; if (b.course !== undefined) d.units = unitsOf(b.course); if (b.name !== undefined) d.name = cleanName(b.name);
   await commit([patch("qb_users/" + u, d)]); return { student: shown(u, { ...x, ...d }) };
 }
@@ -199,12 +214,12 @@ export async function api(path, b = {}, method = "GET", last = false) {
   if (path === "login") {
     const n = String(b.username ?? "").trim().toLowerCase();
     keep(start(await account("signInWithPassword", { email: n.includes("@") ? n : email(n), password: String(b.password ?? ""), returnSecureToken: true }))); unlock.clear();
-    const s = await session();
+    const s = await session(true);
     if (b.code) { if (me.role !== "teacher") { keep(null); throw new Err(403, "Only the teacher can use this link."); } await saveKeys(b.code); }
     return s;
   }
   if (path === "logout") { keep(null); me = null; unlock.clear(); return { ok: true }; }
-  if (path === "me") { if (!ses) return { user: null }; try { return await session(); } catch (e) { if ([401, 403].includes(e.status)) return { user: null }; throw e; } }
+  if (path === "me") { if (!ses) return { user: null }; try { return await session(); } catch (e) { if ([401, 403].includes(e.status)) { keep(null); return { user: null }; } throw e; } }
   if (!ses || !me) throw new Err(401, "Please sign in.");
   if (path === "progress") return progress(b, last);
   if (path === "log") return { log: await readLog(me.username) };

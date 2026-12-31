@@ -61,7 +61,7 @@ function loginPage() {
 <form><h2>${code ? "Teacher: open the question bank" : "Sign in"}</h2>${code ? "<p>Sign in with the teacher email and password of your practice hub. You need this link only once.</p>" : ""}
 <label class="f">${code ? "Teacher email" : "Username"}<input name="username" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
 <label class="f">Password<input name="password" type="password" required autocomplete="current-password"></label>
-<p class="err" role="alert"></p><button class="btn" type="submit">Sign in</button>${code ? "" : "<p>Forgot your password? Ask your teacher for a new one.</p>"}</form></div>`;
+<p class="err" role="alert"></p><button class="btn" type="submit">Sign in</button>${code ? "" : "<p>Your account works only on the first device you sign in on. For a new device or a new password, ask your teacher.</p>"}</form></div>`;
   onSubmit($("form"), async (d) => { take(await api("login", { ...d, code })); if (code) history.replaceState(null, "", "#/"); route(); });
 }
 
@@ -174,13 +174,13 @@ const creds = (a) => `<table class="cred"><tr><th>Name</th><th>Username</th><th>
 const bindCopy = (a) => { $("#copy").onclick = async (e) => { try { await navigator.clipboard.writeText(a.map((x) => `${x.name}\nWebsite: ${location.origin + location.pathname}\nUsername: ${x.username}\nPassword: ${x.password}`).join("\n\n")); e.target.textContent = "Copied"; } catch { toast("Copying was blocked. Please select the list and copy it."); } }; };
 async function studentsPage() {
   document.title = "Students | Edexcel question bank";
-  page(`<section class="hero"><div class="w"><h1>Students</h1><p>Add your students here. Each one gets a username and a password.</p></div></section><main class="w"><div id="made"></div><form class="box" id="add"><h2>Add students</h2><label class="f">Names, one student on each line<textarea name="names" required placeholder="Sara Ahmed&#10;Omar Hany"></textarea></label>${coursePick("")}<p class="err" role="alert"></p><button class="btn" type="submit">Create usernames and passwords</button></form><div class="box"><h2 id="ch">Your students</h2><div id="stu"><p class="msg">Loading…</p></div></div></main>`);
+  page(`<section class="hero"><div class="w"><h1>Students</h1><p>Add your students here. Each one gets a username and a password, and the account works only on the first device they sign in on.</p></div></section><main class="w"><div id="made"></div><form class="box" id="add"><h2>Add students</h2><label class="f">Names, one student on each line<textarea name="names" required placeholder="Sara Ahmed&#10;Omar Hany"></textarea></label>${coursePick("")}<p class="err" role="alert"></p><button class="btn" type="submit">Create usernames and passwords</button></form><div class="box"><h2 id="ch">Your students</h2><div id="stu"><p class="msg">Loading…</p></div></div></main>`);
   let list = [];
   const load = async () => { list = (await api("students")).students; draw(); };
   const draw = () => {
     if (!$("#stu")) return;
     $("#ch").textContent = list.length ? `Your students (${list.length})` : "Your students";
-    $("#stu").innerHTML = list.map((s) => `<div class="stu${s.active ? "" : " off"}" data-u="${esc(s.username)}"><div><strong>${esc(s.name)}</strong><span class="mono">${esc(s.username)}</span></div><div><span>${s.active ? (s.seen ? "Last seen " + new Date(s.seen).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "Has not signed in yet") : "Paused"}<br>${s.units.length ? COURSES.find((c) => c[0] === s.course)[1] + ". Done: " + s.units.map((u) => `${u} ${s.done[u] || 0}/${D.units.find((x) => x.id === u).topics.reduce((a, t) => a + t.qs.length, 0)}`).join(", ") : "No units open"}</span></div><div class="do"><a class="btn" href="#/log/${encodeURIComponent(s.username)}">Answers</a><button class="btn q" data-d="edit">Edit</button><button class="btn q" data-d="pw">New password</button><button class="btn q" data-d="pause">${s.active ? "Pause" : "Resume"}</button></div></div>`).join("") || `<p class="msg">No students yet.</p>`;
+    $("#stu").innerHTML = list.map((s) => `<div class="stu${s.active ? "" : " off"}" data-u="${esc(s.username)}"><div><strong>${esc(s.name)}</strong><span class="mono">${esc(s.username)}</span></div><div><span>${s.active ? (s.seen ? "Last seen " + new Date(s.seen).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "Has not signed in yet") : "Paused"}<br>${s.units.length ? COURSES.find((c) => c[0] === s.course)[1] + ". Done: " + s.units.map((u) => `${u} ${s.done[u] || 0}/${D.units.find((x) => x.id === u).topics.reduce((a, t) => a + t.qs.length, 0)}`).join(", ") : "No units open"}</span></div><div class="do"><a class="btn" href="#/log/${encodeURIComponent(s.username)}">Answers</a><button class="btn q" data-d="edit">Edit</button><button class="btn q" data-d="pw">New password</button>${s.device ? `<button class="btn q" data-d="device">Reset device</button>` : ""}<button class="btn q" data-d="pause">${s.active ? "Pause" : "Resume"}</button></div></div>`).join("") || `<p class="msg">No students yet.</p>`;
   };
   const show = (title, a) => { $("#made").innerHTML = `<div class="box" role="status"><h2>${title}</h2><p>Copy this now and give it to your students.</p>${creds(a)}</div>`; bindCopy(a); $("#made").scrollIntoView({ block: "center" }); };
   onSubmit($("#add"), async (d, f) => {
@@ -195,6 +195,10 @@ async function studentsPage() {
     const row = b.closest(".stu"), s = list.find((x) => x.username === row.dataset.u), url = "students/" + encodeURIComponent(s.username);
     try {
       if (b.dataset.d === "pw") { const password = newPw(); b.disabled = true; await api(url, { password }); show("New password", [{ ...s, password }]); }
+      if (b.dataset.d === "device") {
+        if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Let them use a new device?"; return; }
+        b.disabled = true; await api(url, { device: "reset" }); await load(); toast(`${s.name} can now sign in on a new device. The old one stops working.`); return;
+      }
       if (b.dataset.d === "pause") { b.disabled = true; await api(url, { active: !s.active }); await load(); return; }
       if (b.dataset.d === "edit") {
         if ($("form", row)) return $("form", row).remove();
