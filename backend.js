@@ -195,7 +195,7 @@ const unlock = new Map();
 const unitKey = (u) => { if (!unlock.has(u)) { const p = get("qb_keys/" + u).then((d) => { if (!d) throw new Err(404, "The question files are not unlocked yet. The teacher needs to open the setup link once."); return crypto.subtle.importKey("raw", b64.from(d.key), "AES-GCM", false, ["decrypt"]); }); p.catch(() => unlock.delete(u)); unlock.set(u, p); } return unlock.get(u); };
 export async function file(unit, path, v) {
   const [key, r] = await Promise.all([unitKey(unit), call(`data/${path}${v ? "?v=" + v : ""}`, v ? {} : { cache: "no-cache" })]);
-  if (!r.ok) throw new Err(r.status, "The questions did not load. Please try again.");
+  if (!r.ok) throw new Err(r.status, "This file did not load. Please try again.");
   const b = await r.arrayBuffer(); return crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, key, b.slice(12));
 }
 export async function questions() {

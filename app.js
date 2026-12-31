@@ -40,7 +40,7 @@ async function flush(last = false) {
 addEventListener("pagehide", () => flush(true));
 document.addEventListener("visibilitychange", () => document.hidden && flush(true));
 
-const head = () => `<header><div class="w"><a class="b" href="#/">Mr. Peter Magdy</a><nav aria-label="Main">${[["#/", "Units"], ...(me.role === "teacher" ? [["#/students", "Students"], ["#/assignments", "Assignments"]] : [["#/log", "My answers"]]), ["#/account", "Account"]].map(([h, t]) => `<a href="${h}"${(location.hash || "#/") === h ? ' aria-current="page"' : ""}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div></header>`;
+const head = () => `<header><div class="w"><a class="b" href="#/">Mr. Peter Magdy</a><nav aria-label="Main">${[["#/", "Units"], ...(D?.units.some((u) => u.papers) ? [["#/papers", "Past papers"]] : []), ...(me.role === "teacher" ? [["#/students", "Students"], ["#/assignments", "Assignments"]] : [["#/log", "My answers"]]), ["#/account", "Account"]].map(([h, t]) => `<a href="${h}"${(location.hash || "#/") === h || (h === "#/papers" && location.hash.startsWith(h + "/")) ? ' aria-current="page"' : ""}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div></header>`;
 const crumb = (a) => `<nav aria-label="Breadcrumb"><ul class="crumb">${a.map(([t, h]) => `<li>${h ? `<a href="${h}">${esc(t)}</a>` : `<span aria-current="page">${esc(t)}</span>`}</li>`).join("")}</ul></nav>`;
 const page = (html) => {
   app.innerHTML = head() + html;
@@ -398,7 +398,42 @@ ${weak.length ? `<div class="box tb"><h2>Mistakes by topic</h2><table class="res
   } catch (e) { fail("#lm")(e); }
 }
 
+/* past papers: whole papers as PDFs, locked like the question files and drawn on the page with PDF.js */
+const paperName = (x) => `${x.s} ${x.y}${x.r ? " (R)" : ""}${x.k ? " " + x.k : ""}`;
+function papersPage(u) {
+  document.title = "Past papers | Edexcel question bank";
+  const us = units().filter((x) => x.papers), ys = [...new Set(u.papers.map((x) => x.y))].sort((a, b) => b - a);
+  page(`<section class="hero"><div class="w"><h1>Past papers</h1><p>Whole papers from ${ys.at(-1)} to ${ys[0]}, each with its mark scheme.</p><nav class="seg pu" aria-label="Unit">${us.map((x) => `<a href="#/papers/${x.id}"${x === u ? ' aria-current="page"' : ""}>${x.id}</a>`).join("")}</nav></div></section>
+<main class="w"><h2>${u.id}: ${esc(u.name)}</h2>${ys.map((y) => `<section class="py"><h3>${y}</h3><ul>${u.papers.filter((x) => x.y === y).map((x) => `<li><strong>${esc(paperName(x))}</strong><span>${[["q", "Question paper"], ["m", "Mark scheme"]].filter(([k]) => x[k]).map(([k, t]) => `<a class="btn q" href="#/papers/${u.id}/${x.id}/${k}" aria-label="${t}, ${esc(paperName(x))}">${t}</a>`).join("")}</span></li>`).join("")}</ul></section>`).join("")}</main>`);
+}
+let PJ, pdf = null;
+const pdfjs = () => (PJ ||= import("./lib/pdf/pdf.min.mjs").then((m) => { m.GlobalWorkerOptions.workerSrc = new URL("lib/pdf/pdf.worker.min.mjs", document.baseURI).href; return m; }).catch((e) => { PJ = null; throw e; }));
+async function paperPage(u, x, k) {
+  const h = location.hash, t = k === "m" ? "Mark scheme" : "Question paper", name = `${u.id} ${paperName(x)}`;
+  document.title = `${name}, ${t.toLowerCase()} | Edexcel question bank`;
+  page(`<section class="hero pv"><div class="w">${crumb([["Past papers", "#/papers/" + u.id], [name]])}<h1>${esc(name)}</h1><div class="pb"><nav class="seg pu" aria-label="Show">${[["q", "Question paper"], ["m", "Mark scheme"]].filter(([z]) => x[z]).map(([z, l]) => `<a href="#/papers/${u.id}/${x.id}/${z}"${z === k ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</nav><a class="btn q" id="dl" hidden>Download PDF</a></div></div></section><main class="w" id="pg"><p class="msg">Loading the paper…</p></main>`);
+  try {
+    const [m, b] = await Promise.all([pdfjs(), file(u.id, `${u.id}-${x.id}-${k}.bin`, x[k])]); if (location.hash !== h) return;
+    const url = URL.createObjectURL(new Blob([b], { type: "application/pdf" })); urls.push(url); Object.assign($("#dl"), { href: url, download: `${name} ${t}.pdf`, hidden: false });
+    const d = await m.getDocument({ data: new Uint8Array(b), standardFontDataUrl: new URL("lib/pdf/fonts/", document.baseURI).href, isEvalSupported: false }).promise;
+    if (location.hash !== h) return d.destroy(); pdf = d;
+    const box = $("#pg"), v = (await d.getPage(1)).getViewport({ scale: 1 }); if (location.hash !== h) return;
+    box.innerHTML = Array.from({ length: d.numPages }, (_, i) => `<div class="pp" data-n="${i + 1}" role="img" aria-label="Page ${i + 1} of ${d.numPages}" style="aspect-ratio:${v.width}/${v.height}"></div>`).join("");
+    const draw = async (el) => {
+      if (el.dataset.on) return; el.dataset.on = 1;
+      try {
+        const p = await d.getPage(+el.dataset.n), a = p.getViewport({ scale: 1 }), c = document.createElement("canvas"), z = p.getViewport({ scale: Math.min(2400, Math.max(1500, el.clientWidth * devicePixelRatio)) / a.width });
+        c.width = z.width; c.height = z.height; el.style.aspectRatio = `${a.width}/${a.height}`; await p.render({ canvasContext: c.getContext("2d"), viewport: z }).promise; if (el.dataset.on) el.replaceChildren(c);
+      } catch (e) { delete el.dataset.on; if (pdf === d) console.error(e); }
+    };
+    // pages far from the screen are cleared again, so a long paper does not fill a phone's memory
+    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) draw(e.target); else if (e.target.firstChild) { e.target.replaceChildren(); delete e.target.dataset.on; } }), { rootMargin: "1500px 0px" });
+    $$(".pp", box).forEach((el) => io.observe(el));
+  } catch (e) { if (location.hash === h) $("#pg").innerHTML = `<p class="msg">${esc(e.status ? e.message : "This paper did not open. Please refresh the page and try again.")}</p>`; if (!e.status) console.error(e); }
+}
+
 async function route() {
+  if (pdf) { pdf.destroy(); pdf = null; }
   window.mathVirtualKeyboard?.hide();
   urls.splice(0).forEach(URL.revokeObjectURL);
   if (!me) { D = null; return loginPage(); }
@@ -410,9 +445,11 @@ let d; try { d = await loadQuestions(); } catch (e) { app.innerHTML = `<p id="ms
     for (const u of D.units) for (const t of u.topics) t.qs.forEach((q, i) => (Q[q.id] = Object.assign(q, { u, t, n: i + 1 })));
   }
   scrollTo(0, 0);
-  const [, a, b, c] = location.hash.split("/"), u = units().find((x) => x.id === a), t = u?.topics.find((x) => x.n === +b);
+  const [, a, b, c, k] = location.hash.split("/"), u = units().find((x) => x.id === a), t = u?.topics.find((x) => x.n === +b);
   if (t) return topicPage(u, t, c);
   if (u) return unitPage(u);
+  const pu = a === "papers" && (units().find((x) => x.id === b && x.papers) || units().find((x) => x.papers));
+  if (pu) { const x = pu.id === b && pu.papers.find((x) => x.id === c); return x ? paperPage(pu, x, k === "m" && x.m ? "m" : "q") : papersPage(pu); }
   if (a === "students" && me.role === "teacher") return studentsPage();
   if (a === "assignments" && me.role === "teacher") return b === "new" || b === "edit" ? assignForm(b === "edit" ? c : null) : assignList();
   if (a === "a" && b) return me.role === "teacher" ? assignResults(b) : assignDo(b);
