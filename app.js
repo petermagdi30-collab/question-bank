@@ -1,5 +1,5 @@
 // Edexcel question bank: the student and teacher pages.
-import { check } from "./lib/check.mjs";
+import { check, parseKey } from "./lib/check.mjs";
 import { api as call, file, questions as loadQuestions } from "./backend.js";
 const app = document.getElementById("app"), LV = ["Easy", "Medium", "Hard"], GROUP = { IGCSE: "OL: International GCSE Maths A", AS: "AS: International AS Level" };
 const COURSES = [["OL", "OL", "1H and 2H"], ["AS-S1", "AS with S1", "P1, P2 and S1"], ["AS-M1", "AS with M1", "P1, P2 and M1"]];
@@ -147,8 +147,8 @@ function questions(qs, hero, foot, go, mixed) {
   $("#vw").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; view = b.dataset.v; for (const x of $("#vw").children) x.setAttribute("aria-pressed", x === b); paint(); };
   $("#yr").onchange = paint;
   $("#nums").onclick = (e) => { const b = e.target.closest("button"), el = b && $("#q" + b.textContent); if (!el) return; if (el.hidden) { $("#yr").value = ""; lev = ""; $("#vw").children[0].click(); } $(".go").open = false; el.scrollIntoView(); };
-  $("#list").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const art = b.closest("article"), q = qs[art.dataset.k - 1]; if (b.matches(".wr")) return openAnswer(b, q); if (b.dataset.c || b.dataset.self) return checkPart(b, q, paint); if (b.dataset.t) return tab(art, b.dataset.t); if (teacher && b.dataset.a === "saved") { tray = tray.includes(q.id) ? tray.filter((x) => x !== q.id) : [...tray, q.id]; keepTray(); return paint(); } mark(b.dataset.a, q.id, !S[b.dataset.a][q.id]); paint(); };
-  $("#list").onpointerdown = (e) => { if (e.target.closest("[data-c]")) e.preventDefault(); }; // keeps the page still while the keyboard is open
+  $("#list").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const art = b.closest("article"), q = qs[art.dataset.k - 1]; if (b.matches(".wr")) return openAnswer(b, q); if (b.matches(".add")) { const s = b.closest(".slot"), f = $("math-field", s), empty = boxes(s).find((x) => x !== f && !x.dataset.v); if (f && !f.value.trim()) return f.focus(); if (empty) return openAnswer(empty, q); const x = addBox(s); b.before(x); return openAnswer(x, q); } if (b.dataset.c || b.dataset.self) return checkPart(b, q, paint); if (b.dataset.t) return tab(art, b.dataset.t); if (teacher && b.dataset.a === "saved") { tray = tray.includes(q.id) ? tray.filter((x) => x !== q.id) : [...tray, q.id]; keepTray(); return paint(); } mark(b.dataset.a, q.id, !S[b.dataset.a][q.id]); paint(); };
+  $("#list").onpointerdown = (e) => { if (e.target.closest("[data-c],.add")) e.preventDefault(); }; // keeps the page still while the keyboard is open
   $("#list").addEventListener("answer", (e) => checkPart($("[data-c]", e.target.closest(".slot")), qs[e.target.closest("article").dataset.k - 1], paint));
   $("#list").onkeydown = (e) => { if (e.target.getAttribute("role") !== "tab" || !/^Arrow/.test(e.key)) return; e.preventDefault(); const o = [...e.target.parentNode.children].find((x) => x !== e.target); tab(e.target.closest("article"), o.dataset.t); o.focus(); };
   $("#list").onchange = async (e) => { const s = e.target.closest("select.lv"); if (!s) return; const q = qs[s.closest("article").dataset.k - 1], old = level(q); try { await api("level", { id: q.id, level: +s.value }); S.levels[q.id] = +s.value; } catch (x) { s.value = old; toast(x.message); } s.className = "lv lv" + s.value; paint(); };
@@ -158,7 +158,7 @@ function questions(qs, hero, foot, go, mixed) {
     pics.q = p;
     $("#list").innerHTML = qs.map((q, k) => `<article id="q${k + 1}" data-k="${k + 1}"><h2>Question ${k + 1}</h2><div class="card"><div><div class="top"><span class="s">${mixed ? `${q.u.id}, ${esc(q.t.name)}<br>` : ""}${esc(q.s)}</span>${badge(k)}<b>${n(q.m, "mark")}</b></div><div class="pane" role="tabpanel" id="p${k + 1}" aria-labelledby="tq${k + 1}">${img(k, "q")}</div>${slots(q, k)}</div>
 <aside><div class="mk"><button class="sv" data-a="saved">${I.save}<span></span></button><button data-a="done">${I.done}<span></span></button></div><div role="tablist" aria-label="Question ${k + 1}"><button role="tab" id="tq${k + 1}" data-t="q" aria-controls="p${k + 1}" aria-selected="true">${I.q}Question</button><button role="tab" id="ta${k + 1}" data-t="a" aria-controls="p${k + 1}" aria-selected="false" tabindex="-1">${I.a}Mark scheme</button></div></aside></div></article>`).join("");
-    qs.forEach((q, k) => $$(".slot", $("#q" + (k + 1))).forEach((el, j) => { const a = S.answers[q.id]?.[j], r = S.res[q.id]?.[j]; if (a) showAnswer($(".wr", el), a); if (r != null) feedback(el, r); }));
+    qs.forEach((q, k) => $$(".slot", $("#q" + (k + 1))).forEach((el, j) => { const a = S.answers[q.id]?.[j], r = S.res[q.id]?.[j]; if (a) fill(el, a); if (r != null) feedback(el, r); }));
     paint(); showTray();
     if (go && $("#q" + go)) $("#q" + go).scrollIntoView();
   }).catch((e) => { if ($("#none") && location.hash === here) $("#none").textContent = e.message; });
@@ -230,7 +230,18 @@ const mathlive = () => (ML ||= import("./lib/mathlive.min.mjs").then((m) => {
   k.addEventListener("geometrychange", () => { const h = k.boundingRect.height; document.body.style.paddingBottom = h ? h + 20 + "px" : ""; const f = h && document.activeElement?.closest?.("math-field"); if (f) { const b = f.getBoundingClientRect(), over = b.bottom + 70 - (innerHeight - h); if (over > 0) scrollBy(0, over); } });
   return m;
 }).catch((e) => { ML = null; throw e; }));
-const slots = (q, k) => `<form class="ans" autocomplete="off"><span class="t">Your answer</span><div>${q.p.map((l, j) => `<div class="slot">${l ? `<b>${esc(l)}</b>` : ""}<button type="button" class="wr" data-j="${j}" aria-label="Write your answer to question ${k + 1}${l ? " part " + esc(l) : ""}"><span class="ph">Write your answer</span></button><button type="button" class="btn ck1" data-c="1">Check</button><div class="fb" role="status"></div></div>`).join("")}</div></form>`;
+const more = (key) => { // the button's name when the key has several answers, or nothing
+  let a; try { a = key ? parseKey(key).alts.find((x) => x.length > 1) : null; } catch { a = null; } if (!a) return "";
+  const names = a.map((x) => (x.ops.length === 1 && x.ops[0] === "=" ? JSON.stringify(x.sides[0].n) : "")); return names.every(Boolean) && new Set(names).size === names.length ? "Add value" : "Add solution";
+};
+const box = (j, label) => `<button type="button" class="wr" data-j="${j}" aria-label="${label}"><span class="ph">Write your answer</span></button>`;
+const slots = (q, k) => `<form class="ans" autocomplete="off"><span class="t">Your answer</span><div>${q.p.map((l, j) => { const add = more(q.k?.[j]); return `<div class="slot">${l ? `<b>${esc(l)}</b>` : ""}<div class="wrs">${box(j, `Write your answer to question ${k + 1}${l ? " part " + esc(l) : ""}`)}${add ? `<button type="button" class="add">+ ${add}</button>` : ""}</div><button type="button" class="btn ck1" data-c="1">Check</button><div class="fb" role="status"></div></div>`; }).join("")}</div></form>`;
+const boxes = (slot) => $$(".wr,math-field", slot);
+function addBox(slot) { const f = boxes(slot)[0], t = document.createElement("div"); t.innerHTML = box(f.dataset.j, esc(f.getAttribute("aria-label"))); return t.firstChild; }
+function fill(slot, latex) { // one box for each solution
+  const parts = $(".add", slot) ? latex.split(/(?<!\\);/).map((x) => x.trim()).filter(Boolean) : [latex];
+  parts.forEach((v, i) => { let b = boxes(slot)[i]; if (!b) { b = addBox(slot); $(".add", slot).before(b); } b.dataset.v = v; showAnswer(b, v); });
+}
 const SAY = { 0: ["no", "Not right yet. Try again, or look at the mark scheme."], 1: ["yes", "Right."], 2: ["half", "The value is right, but not in the form the question asks for."], 3: ["yes", "You marked this right."], 4: ["no", "You marked this wrong."] };
 function feedback(slot, r, msg) { const f = $(".fb", slot); f.className = "fb " + (r == null ? "" : SAY[r][0]); f.textContent = r == null ? msg || "" : r === 0 && msg ? "Not right yet. " + msg : msg || SAY[r][1]; }
 function checkPart(b, q, paint) {
@@ -260,14 +271,14 @@ async function openAnswer(b, q) {
   const j = +b.dataset.j, f = new m.MathfieldElement(), k = window.mathVirtualKeyboard;
   f.mathVirtualKeyboardPolicy = "manual"; f.smartFence = true;
   f.setAttribute("aria-label", b.getAttribute("aria-label"));
-  b.replaceWith(f); f.menuItems = []; f.value = S.answers[q.id]?.[j] || "";
-  const store = () => { const a = q.p.map((_, i) => (i === j ? f.value.trim().slice(0, 500) : S.answers[q.id]?.[i] || "")); if (a.join("|") !== q.p.map((_, i) => S.answers[q.id]?.[i] || "").join("|")) { mark("answers", q.id, a.some(Boolean) && a); if (S.res[q.id]?.[j] != null) S.res[q.id][j] = null; feedback(f.closest(".slot"), null); } };
+  f.dataset.j = j; b.replaceWith(f); f.menuItems = []; f.value = b.dataset.v || "";
+  const store = () => { b.dataset.v = f.value.trim(); const mine = boxes(f.closest(".slot")).map((x) => (x === f ? b : x).dataset.v?.trim()).filter(Boolean).join(" ; ").slice(0, 500), a = q.p.map((_, i) => (i === j ? mine : S.answers[q.id]?.[i] || "")); if (a.join("|") !== q.p.map((_, i) => S.answers[q.id]?.[i] || "").join("|")) { mark("answers", q.id, a.some(Boolean) && a); if (S.res[q.id]?.[j] != null) S.res[q.id][j] = null; feedback(f.closest(".slot"), null); } };
   f.addEventListener("input", store);
   f.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); store(); f.dispatchEvent(new CustomEvent("answer", { bubbles: true })); } }, { capture: true });
   f.addEventListener("focusin", () => k.show({ animate: false }));
   f.addEventListener("focusout", () => setTimeout(() => {
     if (!f.isConnected || document.activeElement === f) return;
-    store(); f.replaceWith(b); showAnswer(b, S.answers[q.id]?.[j]); if (document.activeElement?.localName !== "math-field") k.hide();
+    store(); f.replaceWith(b); if (!b.dataset.v && boxes(b.closest(".slot")).indexOf(b) > 0) b.remove(); else showAnswer(b, b.dataset.v); if (document.activeElement?.localName !== "math-field") k.hide();
   }, 80));
   f.focus();
 }
