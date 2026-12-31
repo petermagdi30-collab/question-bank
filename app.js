@@ -2,7 +2,7 @@
 import { check, parseKey } from "./lib/check.mjs";
 import { api as call, file, questions as loadQuestions } from "./backend.js";
 const app = document.getElementById("app"), LV = ["Easy", "Medium", "Hard"], GROUP = { IGCSE: "OL: International GCSE Maths A", AS: "AS: International AS Level" };
-const COURSES = [["OL", "OL", "1H and 2H"], ["AS-S1", "AS with S1", "P1, P2 and S1"], ["AS-M1", "AS with M1", "P1, P2 and M1"]];
+const UN = [["OL", ["1H", "2H"]], ["AS", ["P1", "P2", "S1", "M1"]]];
 const clean = () => ({ done: {}, saved: {}, answers: {}, log: [] });
 let me = null, S = {}, loaded = 0, D = null, Q = null, urls = [], flushTimer, sending = null, dirty = clean(), tray = [];
 const rid = () => Math.random().toString(36).slice(2, 12);
@@ -189,26 +189,27 @@ const ABC = "abcdefghjkmnpqrstuvwxyz23456789";
 const newPw = () => { const r = crypto.getRandomValues(new Uint32Array(10)); return [...r].map((x) => ABC[x % ABC.length]).join(""); };
 const slug = (s) => s.normalize("NFD").replace(/[^A-Za-z0-9 ]/g, "").trim().toLowerCase().split(/\s+/).filter(Boolean);
 function newUser(name, taken) { const p = slug(name); let base = ((p[0] || "student") + (p.length > 1 ? "." + p.at(-1) : "")).slice(0, 24), u = base.length < 3 ? base + "001" : base, k = 2; while (taken.has(u)) u = base + k++; taken.add(u); return u; }
-const coursePick = (on) => `<fieldset><legend>Course</legend><div class="ck">${COURSES.map(([v, t, d]) => `<label><input type="radio" name="course" value="${v}" required${on === v ? " checked" : ""}><span>${t} <small>(${d})</small></span></label>`).join("")}</div></fieldset>`;
+const unitPick = (on) => `<fieldset class="up"><legend>Units this student can open, in the question bank and in Past papers</legend>${UN.map(([g, us]) => `<div class="ck"><b>${g}</b>${us.map((u) => `<label><input type="checkbox" name="unit" value="${u}"${on.includes(u) ? " checked" : ""}><span>${u}</span></label>`).join("")}</div>`).join("")}</fieldset>`;
+const ticked = (f) => { const a = $$("[name=unit]:checked", f).map((x) => x.value); if (!a.length) throw new Error("Please tick at least one unit."); return a; };
 const creds = (a) => `<table class="cred"><tr><th>Name</th><th>Username</th><th>Password</th></tr>${a.map((x) => `<tr><td>${esc(x.name)}</td><td class="mono">${esc(x.username)}</td><td class="mono">${esc(x.password)}</td></tr>`).join("")}</table><button class="btn q" id="copy" type="button">Copy the list</button>`;
 const bindCopy = (a) => { $("#copy").onclick = async (e) => { try { await navigator.clipboard.writeText(a.map((x) => `${x.name}\nWebsite: ${location.origin + location.pathname}\nUsername: ${x.username}\nPassword: ${x.password}`).join("\n\n")); e.target.textContent = "Copied"; } catch { toast("Copying was blocked. Please select the list and copy it."); } }; };
 async function studentsPage() {
   document.title = "Students | Edexcel question bank";
-  page(`<section class="hero"><div class="w"><h1>Students</h1><p>Add your students here. Each one gets a username and a password, and the account works only on the first device they sign in on.</p></div></section><main class="w"><div id="made"></div><form class="box" id="add"><h2>Add students</h2><label class="f">Names, one student on each line<textarea name="names" required placeholder="Sara Ahmed&#10;Omar Hany"></textarea></label>${coursePick("")}<p class="err" role="alert"></p><button class="btn" type="submit">Create usernames and passwords</button></form><div class="box"><h2 id="ch">Your students</h2><div id="stu"><p class="msg">Loading…</p></div></div></main>`);
+  page(`<section class="hero"><div class="w"><h1>Students</h1><p>Add your students here. Each one gets a username and a password, and the account works only on the first device they sign in on.</p></div></section><main class="w"><div id="made"></div><form class="box" id="add"><h2>Add students</h2><label class="f">Names, one student on each line<textarea name="names" required placeholder="Sara Ahmed&#10;Omar Hany"></textarea></label>${unitPick([]).replace("this student", "these students")}<p class="err" role="alert"></p><button class="btn" type="submit">Create usernames and passwords</button></form><div class="box"><h2 id="ch">Your students</h2><div id="stu"><p class="msg">Loading…</p></div></div></main>`);
   let list = [];
   const load = async () => { list = (await api("students")).students; draw(); };
   const draw = () => {
     if (!$("#stu")) return;
     $("#ch").textContent = list.length ? `Your students (${list.length})` : "Your students";
-    $("#stu").innerHTML = list.map((s) => `<div class="stu${s.active ? "" : " off"}" data-u="${esc(s.username)}"><div><strong>${esc(s.name)}</strong><span class="mono">${esc(s.username)}</span></div><div><span>${s.active ? (s.seen ? "Last seen " + new Date(s.seen).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "Has not signed in yet") : "Paused"}<br>${s.units.length ? COURSES.find((c) => c[0] === s.course)[1] + ". Done: " + s.units.map((u) => `${u} ${s.done[u] || 0}/${D.units.find((x) => x.id === u).topics.reduce((a, t) => a + t.qs.length, 0)}`).join(", ") : "No units open"}</span></div><div class="do"><a class="btn" href="#/log/${encodeURIComponent(s.username)}">Answers</a><button class="btn q" data-d="edit">Edit</button><button class="btn q" data-d="pw">New password</button>${s.device ? `<button class="btn q" data-d="device">Reset device</button>` : ""}<button class="btn q" data-d="pause">${s.active ? "Pause" : "Resume"}</button></div></div>`).join("") || `<p class="msg">No students yet.</p>`;
+    $("#stu").innerHTML = list.map((s) => `<div class="stu${s.active ? "" : " off"}" data-u="${esc(s.username)}"><div><strong>${esc(s.name)}</strong><span class="mono">${esc(s.username)}</span></div><div><span>${s.active ? (s.seen ? "Last seen " + new Date(s.seen).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "Has not signed in yet") : "Paused"}<br>${s.units.length ? "Done: " + s.units.map((u) => `${u} ${s.done[u] || 0}/${D.units.find((x) => x.id === u).topics.reduce((a, t) => a + t.qs.length, 0)}`).join(", ") : "No units open"}</span></div><div class="do"><a class="btn" href="#/log/${encodeURIComponent(s.username)}">Answers</a><button class="btn q" data-d="edit">Edit</button><button class="btn q" data-d="pw">New password</button>${s.device ? `<button class="btn q" data-d="device">Reset device</button>` : ""}<button class="btn q" data-d="pause">${s.active ? "Pause" : "Resume"}</button></div></div>`).join("") || `<p class="msg">No students yet.</p>`;
   };
   const show = (title, a) => { $("#made").innerHTML = `<div class="box" role="status"><h2>${title}</h2><p>Copy this now and give it to your students.</p>${creds(a)}</div>`; bindCopy(a); $("#made").scrollIntoView({ block: "center" }); };
   onSubmit($("#add"), async (d, f) => {
     const names = d.names.split("\n").map((x) => x.trim()).filter(Boolean);
     if (!names.length) throw new Error("Please write at least one name.");
     if (names.length > 60) throw new Error("Please add at most 60 students at a time.");
-    const taken = new Set([me.username, ...list.map((s) => s.username)]), a = names.map((name) => ({ name, username: newUser(name, taken), password: newPw(), course: d.course }));
-    const { added } = await api("students", { list: a }); added.forEach((x, i) => (a[i].username = x.username)); f.names.value = ""; show(a.length === 1 ? "Student added" : `${a.length} students added`, a); await load();
+    const us = ticked(f), taken = new Set([me.username, ...list.map((s) => s.username)]), a = names.map((name) => ({ name, username: newUser(name, taken), password: newPw(), units: us }));
+    const { added } = await api("students", { list: a }); added.forEach((x, i) => (a[i].username = x.username)); f.reset(); show(a.length === 1 ? "Student added" : `${a.length} students added`, a); await load();
   });
   $("#stu").onclick = async (e) => {
     const b = e.target.closest("[data-d]"); if (!b) return;
@@ -222,9 +223,9 @@ async function studentsPage() {
       if (b.dataset.d === "pause") { b.disabled = true; await api(url, { active: !s.active }); await load(); return; }
       if (b.dataset.d === "edit") {
         if ($("form", row)) return $("form", row).remove();
-        row.insertAdjacentHTML("beforeend", `<form><label class="f">Name<input name="name" required value="${esc(s.name)}"></label>${coursePick(s.course)}<p class="err" role="alert"></p><div class="row"><button class="btn" type="submit">Save</button><button class="btn x" type="button">Remove student</button></div></form>`);
+        row.insertAdjacentHTML("beforeend", `<form><label class="f">Name<input name="name" required value="${esc(s.name)}"></label>${unitPick(s.units)}<p class="err" role="alert"></p><div class="row"><button class="btn" type="submit">Save</button><button class="btn x" type="button">Remove student</button></div></form>`);
         const f = $("form", row), x = $(".x", f);
-        onSubmit(f, async (d) => { await api(url, { name: d.name, course: d.course }); await load(); });
+        onSubmit(f, async (d) => { await api(url, { name: d.name, units: ticked(f) }); await load(); });
         x.onclick = async () => { if (!x.dataset.sure) { x.dataset.sure = 1; x.textContent = "Remove for good, with all progress?"; return; } x.disabled = true; try { await api(url, {}, "DELETE"); await load(); } catch (y) { setErr(f, y.message); x.disabled = false; } };
       }
     } catch (x) { toast(x.message); }
@@ -333,11 +334,11 @@ async function assignForm(id) {
     const need = [...new Set(qs.map((x) => Q[x].u.id))], can = (s) => need.every((u) => s.units.includes(u));
     list.forEach((s) => can(s) || to.delete(s.username));
     const ok = list.filter(can);
-    $("#sl").innerHTML = !list.length ? `<p class="note">Add your students first, on the <a href="#/students">Students</a> page.</p>` : !ok.length ? `<p class="note">No student takes all of these units: ${need.join(", ")}.</p>` : COURSES.map(([v, t]) => { const g = ok.filter((s) => s.course === v); return g.length ? `<fieldset><legend><b>${t}</b></legend><div class="ck"><label><input type="checkbox" data-all="${v}"${g.every((s) => to.has(s.username)) ? " checked" : ""}>Everyone</label>${g.map((s) => `<label><input type="checkbox" data-s="${esc(s.username)}"${to.has(s.username) ? " checked" : ""}>${esc(s.name)}</label>`).join("")}</div></fieldset>` : ""; }).join("");
+    $("#sl").innerHTML = !list.length ? `<p class="note">Add your students first, on the <a href="#/students">Students</a> page.</p>` : !ok.length ? `<p class="note">No student takes all of these units: ${need.join(", ")}.</p>` : [...new Set(ok.map((s) => s.units.join(", ")))].map((v) => { const g = ok.filter((s) => s.units.join(", ") === v); return g.length ? `<fieldset><legend><b>${v}</b></legend><div class="ck"><label><input type="checkbox" data-all="${v}"${g.every((s) => to.has(s.username)) ? " checked" : ""}>Everyone</label>${g.map((s) => `<label><input type="checkbox" data-s="${esc(s.username)}"${to.has(s.username) ? " checked" : ""}>${esc(s.name)}</label>`).join("")}</div></fieldset>` : ""; }).join("");
   };
   $("#au").onchange = topics; topics(); draw();
   $("#ql").onclick = (e) => { const b = e.target.closest("[data-r]"); if (b) { qs = qs.filter((x) => x !== b.dataset.r); draw(); } };
-  $("#sl").onchange = (e) => { const c = e.target; if (c.dataset.all) list.filter((s) => s.course === c.dataset.all).forEach((s) => (c.checked ? to.add(s.username) : to.delete(s.username))); else c.checked ? to.add(c.dataset.s) : to.delete(c.dataset.s); draw(); };
+  $("#sl").onchange = (e) => { const c = e.target; if (c.dataset.all) list.filter((s) => s.units.join(", ") === c.dataset.all).forEach((s) => (c.checked ? to.add(s.username) : to.delete(s.username))); else c.checked ? to.add(c.dataset.s) : to.delete(c.dataset.s); draw(); };
   $("#ab").onclick = () => {
     const t = D.units.find((u) => u.id === $("#au").value).topics.find((x) => x.n === +$("#at").value), l = $("#ad").value, free = t.qs.filter((q) => !qs.includes(q.id) && (l === "" || level(q) === +l)), want = Math.max(1, +$("#an").value || 1);
     if (!free.length) return toast("There are no more questions like that in this topic.");

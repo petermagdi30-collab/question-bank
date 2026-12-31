@@ -6,14 +6,12 @@ const ID = (L ? "http://localhost:9099/" : "https://") + "identitytoolkit.google
 const TOK = (L ? "http://localhost:9099/" : "https://") + "securetoken.googleapis.com/v1/token?key=" + KEY;
 const DB = `projects/${PROJECT}/databases/(default)/documents`, FS = (L ? "http://localhost:8080" : "https://firestore.googleapis.com") + "/v1/" + DB;
 export const UNITS = ["1H", "2H", "P1", "P2", "S1", "M1"];
-const COURSE = { OL: ["1H", "2H"], "AS-S1": ["P1", "P2", "S1"], "AS-M1": ["P1", "P2", "M1"] };
 export class Err extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const NET = "No connection. Please check your internet and try again.", GONE = "That assignment is not there any more.";
 const cleanName = (s) => { s = String(s ?? "").trim().slice(0, 80); if (!s) throw new Err(400, "Please give a name."); return s; };
 const cleanUser = (s) => { s = String(s ?? "").trim().toLowerCase(); if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(s)) throw new Err(400, "A username needs 3 to 30 letters or numbers, with no spaces."); return s; };
 const cleanPw = (s) => { if (typeof s !== "string" || s.length < 8 || s.length > 200) throw new Err(400, "A password needs at least 8 characters."); return s; };
-const unitsOf = (c) => { if (!Object.hasOwn(COURSE, String(c))) throw new Err(400, "Please choose the course."); return COURSE[c]; };
-const courseOf = (u) => (u.includes("1H") ? "OL" : u.includes("M1") ? "AS-M1" : "AS-S1");
+const unitsOf = (a) => { const u = UNITS.filter((x) => Array.isArray(a) && a.includes(x)); if (!u.length) throw new Err(400, "Please tick at least one unit."); return u; }; // the teacher picks any mix
 const goodId = (id) => typeof id === "string" && /^(1H|2H|P1|P2|S1|M1)\|.{3,60}$/.test(id);
 const email = (u) => `${u}@${DOMAIN}`;
 
@@ -87,12 +85,12 @@ async function claimDevice(u) {
 
 /* who is signed in */
 let me = null, levels = {};
-const shown = (u, x) => ({ username: u, name: x.name, role: "student", units: x.units || [], course: courseOf(x.units || []), active: x.active !== false, created: x.created || 0, seen: x.seen || null });
+const shown = (u, x) => ({ username: u, name: x.name, role: "student", units: x.units || [], active: x.active !== false, created: x.created || 0, seen: x.seen || null });
 async function who() {
   const mail = ses.mail.toLowerCase();
   if (!mail.endsWith("@" + DOMAIN)) {
     try { levels = (await get("qb_meta/levels")) || {}; await list("qb_keys"); } catch (e) { if (e.status === 403) { keep(null); throw new Err(403, "This is not the teacher account."); } throw e; }
-    return { username: mail, name: "Mr. Peter Magdy", role: "teacher", units: UNITS, course: null, active: true };
+    return { username: mail, name: "Mr. Peter Magdy", role: "teacher", units: UNITS, active: true };
   }
   const u = mail.split("@")[0]; let x;
   try { x = await get("qb_users/" + u); } catch (e) { if (e.status === 403) x = null; else throw e; }
@@ -128,7 +126,7 @@ const readLog = async (u) => (await query("qb_log", "user", "EQUAL", u)).sort((a
 
 /* students: each has a Firebase account, shared with the practice hub if it was made there */
 async function addStudents(b) {
-  const ready = (b.list || []).map((x) => ({ u: cleanUser(x.username), name: cleanName(x.name), units: unitsOf(x.course), pw: cleanPw(x.password) }));
+  const ready = (b.list || []).map((x) => ({ u: cleanUser(x.username), name: cleanName(x.name), units: unitsOf(x.units), pw: cleanPw(x.password) }));
   if (!ready.length) throw new Err(400, "Please add at least one student.");
   const added = [];
   for (const x of ready) {
@@ -160,7 +158,7 @@ async function changeStudent(u, b, remove) {
   }
   if (b.password !== undefined) { const j = await known(); await account("update", { idToken: j.idToken, password: cleanPw(b.password), returnSecureToken: false }); await commit([put("qb_secrets/" + u, { password: b.password })]); return { ok: true }; }
   if (b.device === "reset") { await commit([del("qb_device/" + u)]); return { ok: true }; }
-  const d = {}; if (b.active !== undefined) d.active = !!b.active; if (b.course !== undefined) d.units = unitsOf(b.course); if (b.name !== undefined) d.name = cleanName(b.name);
+  const d = {}; if (b.active !== undefined) d.active = !!b.active; if (b.units !== undefined) d.units = unitsOf(b.units); if (b.name !== undefined) d.name = cleanName(b.name);
   await commit([patch("qb_users/" + u, d)]); return { student: shown(u, { ...x, ...d }) };
 }
 
@@ -184,7 +182,7 @@ async function assignments(id, b, method) {
   const us = Object.fromEntries((await list("qb_users")).map((u) => [u.$, u])), need = [...new Set(a.qs.map((q) => q.slice(0, 2)))];
   if (a.to.some((n) => !us[n])) throw new Err(400, "One of these students is not on the site any more. Please refresh the page.");
   const no = a.to.filter((n) => need.some((x) => !us[n].units.includes(x)));
-  if (no.length) throw new Err(400, `These questions are not in the course of ${no.map((n) => us[n].name).join(", ")}.`);
+  if (no.length) throw new Err(400, `These questions are not in the units of ${no.map((n) => us[n].name).join(", ")}.`);
   id ||= [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, "0")).join("");
   await commit([put("qb_assign/" + id, a)]); return { assignment: { id, ...a } };
 }

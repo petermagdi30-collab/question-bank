@@ -71,6 +71,7 @@ form .f{margin-bottom:16px;color:var(--ink);font-size:15px}
 .box{background:#fff;border-radius:18px;box-shadow:0 4px 22px #0f2f7312;padding:26px 28px;margin-bottom:28px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}
 .ck{display:flex;flex-wrap:wrap;gap:6px 18px}.ck label{display:flex;gap:8px;align-items:center;min-height:44px;font-weight:600}
+.up legend{margin-bottom:4px}.up .ck{gap:6px 13px}.up .ck b{width:28px;align-self:center}
 fieldset{border:0;margin:0 0 14px;padding:0}legend{padding:0;font-size:15px;font-weight:500}
 .stu{border-top:1px solid var(--line);padding:18px 0;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.6fr) auto;gap:12px 20px;align-items:center}.stu strong{display:block;font-size:17px}.stu span{color:var(--mid);font-size:15px}.stu.off strong{color:var(--mid)}.stu .do{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}.stu .btn{min-height:44px;padding:0 14px;font-size:15px}
 .stu form{grid-column:1/-1;background:var(--t1);border-radius:12px;padding:18px}
