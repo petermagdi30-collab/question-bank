@@ -65,8 +65,9 @@ const crumb = (a) => `<nav aria-label="Breadcrumb"><ul class="crumb">${a.map(([t
 const page = (html) => {
   app.innerHTML = head() + html; badge();
   if (me.role !== "teacher") myAssignments().catch(() => {}); // the page still works without the number
-  $("#out").onclick = async () => { await flush(); try { await api("logout", {}); } catch (e) { return toast(e.message); } me = null; mine = null; dirty = clean(); location.hash = "#/"; route(); };
+  $("#out").onclick = signOut;
 };
+const signOut = async () => { await flush(); try { await api("logout", {}); } catch (e) { return toast(e.message); } me = null; mine = null; dirty = clean(); location.hash = "#/"; route(); };
 const bar = (d, t) => `<span class="bar"><i style="width:${t ? (100 * d) / t : 0}%"></i></span>`;
 const doneIn = (qs) => qs.filter((q) => S.done[q.id]).length;
 const level = (q) => S.levels[q.id] ?? q.l;
@@ -111,7 +112,7 @@ const ICONS = {
 function homePage() {
   document.title = "Peter²";
   const us = units(), ps = us.filter((u) => u.papers), tile = (k, t, d) => `<a class="big" href="#/${k}"><svg viewBox="0 0 104 104" aria-hidden="true">${ICONS[k]}</svg><strong>${t}</strong><span>${d}</span></a>`;
-  page(`<section class="hero${PHOTO ? " my" : ""}"><div class="w">${photo("l")}<div><h1>Hello, ${esc(me.name)}</h1><p>What would you like to open?</p>${installBtn("")}</div></div></section><main class="w">${us.length ? `<div class="bigs">${tile("bank", "Question bank", "Questions by topic")}${ps.length ? tile("papers", "Past papers", "Full papers and mark schemes") : ""}</div><div id="todo"></div>` : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`);
+  page(`<section class="hero"><div class="w"><div><h1>Hello, ${esc(me.name)}</h1><p>What would you like to open?</p>${installBtn("")}</div></div></section><main class="w">${us.length ? `<div class="bigs">${tile("bank", "Question bank", "Questions by topic")}${ps.length ? tile("papers", "Past papers", "Full papers and mark schemes") : ""}</div><div id="todo"></div>` : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`);
   if (me.role !== "teacher") myAssignments().then((a) => { if ($("#todo") && a.length) $("#todo").innerHTML = `<h2>Your assignments</h2>${todo(a)}`; }).catch((e) => toast(e.message));
 }
 function bankPage() {
@@ -262,7 +263,8 @@ async function studentsPage() {
 }
 function accountPage() {
   document.title = "Account | Peter²";
-  page(`<section class="hero"><div class="w"><h1>Account</h1></div></section><main class="w"><div class="box" style="max-width:520px"><h2>${esc(me.name)}</h2><p>${me.role === "teacher" ? "You sign in with the same email and password as in the practice hub. Change the password on the practice hub's teacher page." : `Your username is <b>${esc(me.username)}</b>. If you need a new password, ask your teacher.`}</p></div><div class="box" style="max-width:520px"><h2>Install the app</h2>${installHelp()}</div></main>`);
+  page(`<section class="hero"><div class="w"><h1>Account</h1></div></section><main class="w"><div class="box" style="max-width:520px"><h2>${esc(me.name)}</h2><p>${me.role === "teacher" ? "You sign in with the same email and password as in the practice hub. Change the password on the practice hub's teacher page." : `Your username is <b>${esc(me.username)}</b>. If you need a new password, ask your teacher.`}</p><button class="btn q" id="out2">Sign out</button></div><div class="box" style="max-width:520px"><h2>Install the app</h2>${installHelp()}</div></main>`);
+  $("#out2").onclick = signOut;
 }
 
 /* answers: a maths box with its own on-screen keyboard (MathLive, kept on this site) */
@@ -442,10 +444,9 @@ const pdfjs = () => (PJ ||= import("./lib/pdf/pdf.min.mjs").then((m) => { m.Glob
 async function paperPage(u, x, k) {
   const h = location.hash, t = k === "m" ? "Mark scheme" : "Question paper", name = `${u.id} ${paperName(x)}`;
   document.title = `${name}, ${t.toLowerCase()} | Peter²`;
-  page(`<section class="hero pv"><div class="w">${crumb([["Past papers", "#/papers/" + u.id], [name]])}<h1>${esc(name)}</h1><div class="pb"><nav class="seg pu" aria-label="Show">${[["q", "Question paper"], ["m", "Mark scheme"]].filter(([z]) => x[z]).map(([z, l]) => `<a href="#/papers/${u.id}/${x.id}/${z}"${z === k ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</nav><a class="btn q" id="dl" hidden>Download PDF</a></div></div></section><main class="w" id="pg"><p class="msg">Loading the paper…</p></main>`);
+  page(`<section class="hero pv"><div class="w">${crumb([["Past papers", "#/papers/" + u.id], [name]])}<h1>${esc(name)}</h1><div class="pb"><nav class="seg pu" aria-label="Show">${[["q", "Question paper"], ["m", "Mark scheme"]].filter(([z]) => x[z]).map(([z, l]) => `<a href="#/papers/${u.id}/${x.id}/${z}"${z === k ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</nav></div></div></section><main class="w" id="pg"><p class="msg">Loading the paper…</p></main>`);
   try {
     const [m, b] = await Promise.all([pdfjs(), file(u.id, `${u.id}-${x.id}-${k}.bin`, x[k])]); if (location.hash !== h) return;
-    const url = URL.createObjectURL(new Blob([b], { type: "application/pdf" })); urls.push(url); Object.assign($("#dl"), { href: url, download: `${name} ${t}.pdf`, hidden: false });
     const d = await m.getDocument({ data: new Uint8Array(b), standardFontDataUrl: new URL("lib/pdf/fonts/", document.baseURI).href, isEvalSupported: false }).promise;
     if (location.hash !== h) return d.destroy(); pdf = d;
     const box = $("#pg"), v = (await d.getPage(1)).getViewport({ scale: 1 }); if (location.hash !== h) return;
@@ -459,7 +460,7 @@ async function paperPage(u, x, k) {
     };
     // pages far from the screen are cleared again, so a long paper does not fill a phone's memory
     const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) draw(e.target); else if (e.target.firstChild) { e.target.replaceChildren(); delete e.target.dataset.on; } }), { rootMargin: "1500px 0px" });
-    $$(".pp", box).forEach((el) => io.observe(el));
+    $$(".pp", box).forEach((el) => io.observe(el)); box.oncontextmenu = (e) => e.preventDefault(); // papers are for reading here, so no "save image" menu
   } catch (e) { if (location.hash === h) $("#pg").innerHTML = `<p class="msg">${esc(e.status ? e.message : "This paper did not open. Please refresh the page and try again.")}</p>`; if (!e.status) console.error(e); }
 }
 
