@@ -40,15 +40,17 @@ function set(k, a) { keep(k, a); document.querySelectorAll(`[data-dz="${CSS.esca
 const at = (el, e) => { const r = el.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / r.width * 1e4) / 10, Math.round((e.clientY - r.top) / r.width * 1e4) / 10]; };
 const near = (s, [x, y]) => { const d = 11 + s.w / 2; return s.p.some((b, i) => { const a = s.p[i - 1] || b, vx = b[0] - a[0], vy = b[1] - a[1], l = vx * vx + vy * vy, t = l ? Math.max(0, Math.min(1, ((x - a[0]) * vx + (y - a[1]) * vy) / l)) : 0; return Math.hypot(a[0] + t * vx - x, a[1] + t * vy - y) < d; }); };
 const drop = () => { if (!cur) return; cur.live?.remove(); if (cur.rub) paint(cur.el, cur.old); cur = null; };
+const palm = (e) => Math.max(e.width || 0, e.height || 0) > 60 || (cur && !cur.touch) || Date.now() - pen < 800; // a hand resting on the screen while writing
+for (const t of ["touchstart", "touchmove", "dragstart", "selectstart", "contextmenu"]) document.addEventListener(t, (e) => { if (on && e.cancelable && e.target.closest?.("[data-dz]")) e.preventDefault(); }, { passive: false }); // the browser must not scroll, select or open a menu under the stylus
 document.addEventListener("pointerdown", (e) => {
-  const el = on && e.target.closest?.("[data-dz]"); if (!el || e.button > 0) return;
-  e.preventDefault(); el.setPointerCapture?.(e.pointerId);
-  if (e.pointerType === "pen") { pen = Date.now(); if (cur?.touch) drop(); } // the pen wins over a hand resting on the screen
+  const el = on && e.target.closest?.("[data-dz]"); if (!el || (e.button > 0 && e.pointerType !== "pen")) return; // a stylus draws also with its side button pressed
+  e.preventDefault(); if (e.pointerType === "touch" && palm(e)) return; try { el.setPointerCapture(e.pointerId); } catch { /* draws without it */ }
+  if (e.pointerType === "pen") { pen = Date.now(); fingers.clear(); if (cur) drop(); } // the pen wins over a hand resting on the screen
   if (e.pointerType === "touch") { fingers.set(e.pointerId, [e.clientX, e.clientY]); if (Date.now() - pen < 4000) return cur?.touch ? drop() : undefined; if (fingers.size > 1) return drop(); } // two fingers scroll; just after the pen, so does one, and later a finger draws again
   if (cur) return;
   const p = at(el, e), old = notes.get(name(el.dataset.dz)) || [];
   cur = { id: e.pointerId, el, old, touch: e.pointerType === "touch" };
-  if (tool === "rub") { cur.rub = old; return rub(p); }
+  if (tool === "rub" || e.button === 5 || e.buttons & 32) { /* 5 and 32: the eraser end of a stylus */ cur.rub = old; return rub(p); }
   paint(el, old); if (!el.querySelector(":scope>.ink")) { el.insertAdjacentHTML("beforeend", '<svg class="ink" viewBox="0 0 1000 10" aria-hidden="true"></svg>'); }
   cur.s = { t: tool, c: tool === "mark" ? MARKER : color, w: tool === "mark" ? 20 : 3.5, p: [p] };
   const g = el.querySelector(":scope>.ink"); g.insertAdjacentHTML("beforeend", path(cur.s)); cur.live = g.lastChild;
@@ -57,6 +59,7 @@ const rub = (p) => { // a fast sweep must not jump over thin lines
   const o = cur.at || p, k = Math.ceil(Math.hypot(p[0] - o[0], p[1] - o[1]) / 8) || 1, way = Array.from({ length: k }, (_, i) => [o[0] + ((p[0] - o[0]) * (i + 1)) / k, o[1] + ((p[1] - o[1]) * (i + 1)) / k]); cur.at = p;
   const a = cur.rub.filter((s) => !way.some((w) => near(s, w))); if (a.length !== cur.rub.length) { cur.rub = a; paint(cur.el, a); } };
 document.addEventListener("pointermove", (e) => {
+  if (on && e.pointerType === "pen") pen = Date.now(); // also while it hovers
   const f = fingers.get(e.pointerId);
   if (f) {
     const dx = e.clientX - f[0], dy = e.clientY - f[1]; fingers.set(e.pointerId, [e.clientX, e.clientY]);
@@ -68,7 +71,7 @@ document.addEventListener("pointermove", (e) => {
 });
 const up = (e) => {
   fingers.delete(e.pointerId); if (!cur || e.pointerId !== cur.id) return;
-  const c = cur; if (e.pointerType === "pen") pen = Date.now(); if (e.type === "pointercancel") return drop(); cur = null;
+  const c = cur; if (e.pointerType === "pen") pen = Date.now(); if (e.type === "pointercancel" && e.pointerType !== "pen") return drop(); cur = null; // Android can cut a stylus line short: keep what is written
   if (c.rub) { if (c.rub.length !== c.old.length) change(c.el, c.rub); } else change(c.el, [...c.old, c.s]);
 };
 document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
@@ -104,7 +107,7 @@ function toggle(v) {
     else { const a = here(); if (a && notes.get(name(a.dataset.dz))?.length) change(a, []); else say("There are no notes here to clear.", true); }
     bar();
   };
-  if (matchMedia("(pointer:coarse)").matches) try { if (!localStorage.getItem("qb_drawtip")) { localStorage.setItem("qb_drawtip", 1); say("Draw with one finger. Use two fingers to scroll.", true); } } catch { /* no tip */ }
+  if (matchMedia("(pointer:coarse)").matches) try { if (!localStorage.getItem("qb_drawtip")) { localStorage.setItem("qb_drawtip", 1); say("Draw with one finger or a stylus. Use two fingers to scroll.", true); } } catch { /* no tip */ }
 }
 export function drawButton(user, toast) { who = user; say = toast; document.getElementById("dbtn")?.remove(); document.body.insertAdjacentHTML("beforeend", `<button type="button" id="dbtn">${IC.pen}<span>Draw</span></button>`); document.getElementById("dbtn").onclick = () => toggle(true); }
 export function endDraw() { toggle(false); document.getElementById("dbtn")?.remove(); past = []; last = null; if (who !== null) notes.clear(); }
