@@ -12,6 +12,7 @@ const cleanName = (s) => { s = String(s ?? "").trim().slice(0, 80); if (!s) thro
 const cleanUser = (s) => { s = String(s ?? "").trim().toLowerCase(); if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(s)) throw new Err(400, "A username needs 3 to 30 letters or numbers, with no spaces."); return s; };
 const cleanPw = (s) => { if (typeof s !== "string" || s.length < 8 || s.length > 200) throw new Err(400, "A password needs at least 8 characters."); return s; };
 const unitsOf = (a) => { const u = UNITS.filter((x) => Array.isArray(a) && a.includes(x)); if (!u.length) throw new Err(400, "Please tick at least one unit."); return u; }; // the teacher picks any mix
+const examsOf = (b, units) => Object.fromEntries(units.filter((u) => /^20\d\d-\d\d$/.test(b?.[u])).map((u) => [u, b[u]])); // the exam session of each unit
 const goodId = (id) => typeof id === "string" && /^(1H|2H|P1|P2|S1|M1)\|.{3,60}$/.test(id);
 const email = (u) => `${u}@${DOMAIN}`;
 
@@ -85,7 +86,7 @@ async function claimDevice(u) {
 
 /* who is signed in */
 let me = null, levels = {};
-const shown = (u, x) => ({ username: u, name: x.name, role: "student", units: x.units || [], active: x.active !== false, created: x.created || 0, seen: x.seen || null });
+const shown = (u, x) => ({ username: u, name: x.name, role: "student", units: x.units || [], exams: x.exams || {}, active: x.active !== false, created: x.created || 0, seen: x.seen || null });
 async function who() {
   const mail = ses.mail.toLowerCase();
   if (!mail.endsWith("@" + DOMAIN)) {
@@ -126,7 +127,7 @@ const readLog = async (u) => (await query("qb_log", "user", "EQUAL", u)).sort((a
 
 /* students: each has a Firebase account, shared with the practice hub if it was made there */
 async function addStudents(b) {
-  const ready = (b.list || []).map((x) => ({ u: cleanUser(x.username), name: cleanName(x.name), units: unitsOf(x.units), pw: cleanPw(x.password) }));
+  const ready = (b.list || []).map((x) => ({ u: cleanUser(x.username), name: cleanName(x.name), units: unitsOf(x.units), exams: x.exams, pw: cleanPw(x.password) }));
   if (!ready.length) throw new Err(400, "Please add at least one student.");
   const added = [];
   for (const x of ready) {
@@ -135,7 +136,7 @@ async function addStudents(b) {
       try { j = await account("signUp", { email: email(x.u), password: x.pw, returnSecureToken: true }); }
       catch (e) { if (!/^EMAIL_EXISTS/.test(e.code) || k > 30) throw e; x.u = base + k; }
     }
-    const d = { uid: j.localId, name: x.name, units: x.units, active: true, created: Date.now(), seen: null };
+    const d = { uid: j.localId, name: x.name, units: x.units, exams: examsOf(x.exams, x.units), active: true, created: Date.now(), seen: null };
     try { await commit([put("qb_users/" + x.u, d), put("qb_secrets/" + x.u, { password: x.pw })]); }
     catch (e) { await account("delete", { idToken: j.idToken }).catch(() => {}); throw e; }
     added.push(shown(x.u, d));
@@ -158,7 +159,7 @@ async function changeStudent(u, b, remove) {
   }
   if (b.password !== undefined) { const j = await known(); await account("update", { idToken: j.idToken, password: cleanPw(b.password), returnSecureToken: false }); await commit([put("qb_secrets/" + u, { password: b.password })]); return { ok: true }; }
   if (b.device === "reset") { await commit([del("qb_device/" + u)]); return { ok: true }; }
-  const d = {}; if (b.active !== undefined) d.active = !!b.active; if (b.units !== undefined) d.units = unitsOf(b.units); if (b.name !== undefined) d.name = cleanName(b.name);
+  const d = {}; if (b.active !== undefined) d.active = !!b.active; if (b.units !== undefined) d.units = unitsOf(b.units); if (b.exams !== undefined) d.exams = examsOf(b.exams, d.units || x.units || []); if (b.name !== undefined) d.name = cleanName(b.name);
   await commit([patch("qb_users/" + u, d)]); return { student: shown(u, { ...x, ...d }) };
 }
 
@@ -226,7 +227,7 @@ export async function api(path, b = {}, method = "GET", last = false) {
   if (me.role !== "teacher") throw new Err(403, "Only the teacher can do this.");
   if (path === "level") { await commit([patch("qb_meta/levels", { [b.id]: b.level }, [fp(b.id)])]); return { ok: true }; }
   if (a === "students" && !id) return method === "POST" ? addStudents(b) : listStudents();
-  if (a === "students" && sub === "log") { const x = await student(id); return { student: shown(id, x), log: await readLog(id) }; }
+  if (a === "students" && sub === "log") { const [x, log, p] = await Promise.all([student(id), readLog(id), query("qb_progress", "user", "EQUAL", id)]); return { student: shown(id, x), log, done: merge(p).done }; }
   if (a === "students") return changeStudent(id, b, method === "DELETE");
   throw new Err(404, "Not found.");
 }

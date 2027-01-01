@@ -1,6 +1,9 @@
 // Peter², the Edexcel question bank: the student and teacher pages.
 import { check, parseKey } from "./lib/check.mjs";
 import { api as call, file, questions as loadQuestions } from "./backend.js";
+import { ink, drawButton, endDraw } from "./draw.js";
+import { coming, sessions, open as openSessions } from "./exams.js";
+import { streak, badges } from "./stats.js";
 const app = document.getElementById("app"), LV = ["Easy", "Medium", "Hard"], GROUP = { IGCSE: "OL: International GCSE Maths A", AS: "AS: International AS Level" };
 const UN = [["OL", ["1H", "2H"]], ["AS", ["P1", "P2", "S1", "M1"]]];
 const clean = () => ({ done: {}, saved: {}, answers: {}, log: [] });
@@ -21,11 +24,11 @@ async function api(path, body, method = body ? "POST" : "GET", last = false) {
     throw e;
   }
 }
-function toast(t) { $("#toast")?.remove(); document.body.insertAdjacentHTML("beforeend", `<div id="toast" role="alert">${esc(t)}</div>`); setTimeout(() => $("#toast")?.remove(), 5000); }
+function toast(t, info) { $("#toast")?.remove(); document.body.insertAdjacentHTML("beforeend", `<div id="toast" role="alert"${info === true ? ' class="info"' : ""}>${esc(t)}</div>`); setTimeout(() => $("#toast")?.remove(), 5000); }
 function take(j) { me = j.user; S = { done: j.done || {}, saved: j.saved || {}, answers: j.answers || {}, res: j.res || {}, levels: j.levels || {} }; try { tray = me?.role === "teacher" ? JSON.parse(localStorage.getItem("qb_tray") || "[]") : []; } catch { tray = []; } }
 
 /* progress is sent in small batches, and kept to retry if the connection drops */
-function mark(kind, id, on) { on ? (S[kind][id] = on === true ? 1 : on) : delete S[kind][id]; dirty[kind][id] = S[kind][id] || 0; if (kind === "done") badge(); clearTimeout(flushTimer); flushTimer = setTimeout(flush, 700); }
+function mark(kind, id, on) { on ? (S[kind][id] = on === true ? 1 : on) : delete S[kind][id]; dirty[kind][id] = S[kind][id] || 0; if (kind === "done") { badge(); newBadges(); } clearTimeout(flushTimer); flushTimer = setTimeout(flush, 700); }
 async function flush(last = false) {
   clearTimeout(flushTimer);
   if (!me || !Object.values(dirty).some((x) => (Array.isArray(x) ? x.length : Object.keys(x).length))) return sending;
@@ -49,8 +52,8 @@ const TABS = { // small versions of the home page icons
   assignments: '<rect x="4" y="4" width="16" height="17.5" rx="2.5" fill="currentColor"/><rect x="8" y="2" width="8" height="4.5" rx="1.5" fill="currentColor" stroke="var(--tab)" stroke-width="1.5"/><path d="M8 11.500h8M8 16h5" stroke="var(--tab)" stroke-width="2" stroke-linecap="round"/>',
 };
 const head = (home) => { // the home page has the same buttons as large icons, so the small ones stay off it
-  const h = location.hash || "#/", a = h.split("/")[1], here = (k) => (a === k || (k === "bank" && units().some((u) => u.id === a)) ? ' aria-current="page"' : "");
-  const links = [...(me.role === "teacher" ? [["students", "Students"]] : [["log", "My answers"]]), ["account", "Account"]];
+  const h = location.hash || "#/", a = h.split("/")[1], here = (k) => (a === k || (k === "progress" && ["mistakes", "log"].includes(a)) || (k === "bank" && units().some((u) => u.id === a)) ? ' aria-current="page"' : "");
+  const links = [...(me.role === "teacher" ? [["students", "Students"]] : [["progress", "My progress"]]), ["account", "Account"]];
   const tab = (k, t, more = "") => `<a href="#/${k}"${here(k) || (k === "assignments" ? here("a") : "")}><svg viewBox="0 0 24 24" aria-hidden="true">${TABS[k]}</svg><span>${t}</span>${more}</a>`;
   return `<header><div class="w"><div class="hb"><a class="b" href="#/">${photo("h")}<span>Peter²<small>Mr. Peter Magdy</small></span></a><nav aria-label="Account">${links.map(([k, t]) => `<a href="#/${k}"${here(k)}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div>${home ? "" : `<nav class="tabs" aria-label="Main">${tab("bank", "Question bank")}${tab("papers", "Past papers")}${tab("assignments", "Assignments", '<b id="an0" hidden></b>')}</nav>`}</div></header>`;
 };
@@ -70,10 +73,11 @@ const todo = (a) => {
 const crumb = (a) => `<nav aria-label="Breadcrumb"><ul class="crumb">${a.map(([t, h]) => `<li>${h ? `<a href="${h}">${esc(t)}</a>` : `<span aria-current="page">${esc(t)}</span>`}</li>`).join("")}</ul></nav>`;
 const page = (html, home) => {
   app.innerHTML = head(home) + html; badge();
+  if (me.role !== "teacher" && !past) myLog().catch(() => {});
   if (me.role !== "teacher") myAssignments().catch(() => {}); // the page still works without the number
   $("#out").onclick = signOut;
 };
-const signOut = async () => { await flush(); try { await api("logout", {}); } catch (e) { return toast(e.message); } me = null; mine = null; dirty = clean(); location.hash = "#/"; route(); };
+const signOut = async () => { await flush(); try { await api("logout", {}); } catch (e) { return toast(e.message); } me = null; mine = null; past = null; dirty = clean(); location.hash = "#/"; route(); };
 const bar = (d, t) => `<span class="bar"><i style="width:${t ? (100 * d) / t : 0}%"></i></span>`;
 const doneIn = (qs) => qs.filter((q) => S.done[q.id]).length;
 const level = (q) => S.levels[q.id] ?? q.l;
@@ -119,7 +123,8 @@ const ICONS = {
 function homePage() {
   document.title = "Peter²";
   const us = units(), ps = us.filter((u) => u.papers), tile = (k, t, d, more = "") => `<a class="big" href="#/${k}"><svg viewBox="0 0 104 104" aria-hidden="true">${ICONS[k]}</svg><strong>${t}${more}</strong><span>${d}</span></a>`;
-  page(`<section class="hero"><div class="w"><div><h1>Hello, ${esc(me.name)}</h1><p>What would you like to open?</p>${installBtn("")}</div></div></section><main class="w">${us.length ? `<div class="bigs">${tile("bank", "Question bank", "Questions by topic")}${ps.length ? tile("papers", "Past papers", "Full papers and mark schemes") : ""}${tile("assignments", "Assignments", me.role === "teacher" ? "Give work and see results" : "Work from your teacher", ' <b id="an0" hidden></b>')}</div><div id="todo"></div>` : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`, true);
+  page(`<section class="hero"><div class="w"><div><h1>Hello, ${esc(me.name)}</h1><p>What would you like to open?</p>${installBtn("")}</div>${me.role === "teacher" ? "" : `<div class="chips" id="chips">${examChips(me)}</div>`}</div></section><main class="w">${us.length ? `<div class="bigs">${tile("bank", "Question bank", "Questions by topic")}${ps.length ? tile("papers", "Past papers", "Full papers and mark schemes") : ""}${tile("assignments", "Assignments", me.role === "teacher" ? "Give work and see results" : "Work from your teacher", ' <b id="an0" hidden></b>')}</div>${me.role === "teacher" ? "" : `<div class="two2">${small("mistakes", "My mistakes", "Practise the questions you got wrong")}${small("progress", "My progress", "Your topics, streak and badges")}</div>`}<div id="todo"></div>` : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`, true);
+  if (me.role !== "teacher") myLog().then((h) => { const el = $("#chips"); if (!el) return; if (!$(".stk", el)) el.insertAdjacentHTML("afterbegin", streakChip(streak(h, S.done))); const k = wrongOnes(h).length; if (k && $("#mk0")) { $("#mk0").hidden = false; $("#mk0").textContent = k; } }).catch(() => {});
   if (me.role !== "teacher") myAssignments().then((a) => { if ($("#todo") && a.length) $("#todo").innerHTML = `<h2>Your assignments</h2>${todo(a)}`; }).catch((e) => toast(e.message));
 }
 function bankPage() {
@@ -170,7 +175,7 @@ function questions(qs, hero, foot, go, mixed) {
 <details class="go"><summary>Go to question</summary><div id="nums">${qs.map((_, k) => `<button>${k + 1}</button>`).join("")}</div></details></div>
 <div class="prog"><span id="pt"></span><span class="bar"><i id="pb"></i></span></div></div></section>
 <main class="w"><p class="msg" id="none" role="status">Loading questions…</p><div id="list"></div>${foot}</main>`);
-  const img = (k, key) => { const [w, h] = qs[k][key]; return `<img width="${w}" height="${h}" loading="lazy" src="${pics[key][k]}" alt="${key === "q" ? "Question" : "Mark scheme for question"} ${k + 1}, ${esc(qs[k].s)}">`; };
+  const img = (k, key) => { const [w, h] = qs[k][key]; return `<div class="dz" data-dz="${key}|${esc(qs[k].id)}"${key === "q" ? " data-w" : ""}><img width="${w}" height="${h}" loading="lazy" src="${pics[key][k]}" alt="${key === "q" ? "Question" : "Mark scheme for question"} ${k + 1}, ${esc(qs[k].s)}"></div>`; };
   const badge = (k) => { const l = level(qs[k]); return teacher ? `<select class="lv lv${l}" aria-label="Difficulty of question ${k + 1}">${LV.map((x, j) => `<option value="${j}"${j === l ? " selected" : ""}>${x}</option>`).join("")}</select>` : `<span class="lv lv${l}">${LV[l]}</span>`; };
   const paint = () => {
     const y = $("#yr").value, c = [0, 0, 0]; let shown = 0;
@@ -196,7 +201,7 @@ function questions(qs, hero, foot, go, mixed) {
       pane.textContent = "Loading…";
       try { pics[key] = await (pics.wait ||= pictures(qs, "m")); } catch (e) { pics.wait = null; pane.textContent = e.message; return; }
     }
-    if ($("[aria-selected=true]", art)?.dataset.t === key) pane.innerHTML = img(k, key);
+    if ($("[aria-selected=true]", art)?.dataset.t === key) { pane.innerHTML = img(k, key); ink(pane); }
   };
   $("#lv").onclick = (e) => { const b = e.target.closest("button"); if (b) { lev = b.dataset.l; paint(); $(`#lv [data-l="${lev}"]`).focus(); } };
   $("#vw").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; view = b.dataset.v; for (const x of $("#vw").children) x.setAttribute("aria-pressed", x === b); paint(); };
@@ -214,7 +219,7 @@ function questions(qs, hero, foot, go, mixed) {
     $("#list").innerHTML = qs.map((q, k) => `<article id="q${k + 1}" data-k="${k + 1}"><h2>Question ${k + 1}</h2><div class="card"><div><div class="top"><span class="s">${mixed ? `${q.u.id}, ${esc(q.t.name)}<br>` : ""}${esc(q.s)}</span>${badge(k)}<b>${n(q.m, "mark")}</b></div><div class="pane" role="tabpanel" id="p${k + 1}" aria-labelledby="tq${k + 1}">${img(k, "q")}</div>${slots(q, k)}</div>
 <aside><div class="mk"><button class="sv" data-a="saved">${I.save}<span></span></button><button data-a="done">${I.done}<span></span></button></div><div role="tablist" aria-label="Question ${k + 1}"><button role="tab" id="tq${k + 1}" data-t="q" aria-controls="p${k + 1}" aria-selected="true">${I.q}Question</button><button role="tab" id="ta${k + 1}" data-t="a" aria-controls="p${k + 1}" aria-selected="false" tabindex="-1">${I.a}Mark scheme</button></div></aside></div></article>`).join("");
     qs.forEach((q, k) => $$(".slot", $("#q" + (k + 1))).forEach((el) => { const j = +el.dataset.j, a = S.answers[q.id]?.[j], r = S.res[q.id]?.[j]; if (a) fill(el, a); if (r != null) feedback(el, r); }));
-    paint(); showTray();
+    paint(); showTray(); drawButton(me.username, toast); ink($("#list"));
     if (go && $("#q" + go)) $("#q" + go).scrollIntoView();
   }).catch((e) => { if ($("#none") && location.hash === here) $("#none").textContent = e.message; });
 }
@@ -224,7 +229,8 @@ const ABC = "abcdefghjkmnpqrstuvwxyz23456789";
 const newPw = () => { const r = crypto.getRandomValues(new Uint32Array(10)); return [...r].map((x) => ABC[x % ABC.length]).join(""); };
 const slug = (s) => s.normalize("NFD").replace(/[^A-Za-z0-9 ]/g, "").trim().toLowerCase().split(/\s+/).filter(Boolean);
 function newUser(name, taken) { const p = slug(name); let base = ((p[0] || "student") + (p.length > 1 ? "." + p.at(-1) : "")).slice(0, 24), u = base.length < 3 ? base + "001" : base, k = 2; while (taken.has(u)) u = base + k++; taken.add(u); return u; }
-const unitPick = (on) => `<fieldset class="up"><legend>Units this student can open, in the question bank and in Past papers</legend>${UN.map(([g, us]) => `<div class="ck"><b>${g}</b>${us.map((u) => `<label><input type="checkbox" name="unit" value="${u}"${on.includes(u) ? " checked" : ""}><span>${u}</span></label>`).join("")}</div>`).join("")}</fieldset>`;
+const unitPick = (on, ex = {}) => `<fieldset class="up"><legend>Units this student can open, in the question bank and in Past papers</legend>${UN.map(([g, us]) => `<div class="ck"><b>${g}</b>${us.map((u) => `<label><input type="checkbox" name="unit" value="${u}"${on.includes(u) ? " checked" : ""}><span>${u}</span></label>`).join("")}</div>`).join("")}</fieldset><fieldset class="xs"><legend>Exam session, for the countdown</legend><div class="row">${UN.flatMap(([, us]) => us).map((u) => `<label class="f" data-x="${u}">${u} exam<select name="x${u}"><option value="">Not chosen yet</option>${openSessions(u, today(), ex[u]).map(([k, [t]]) => `<option value="${k}"${ex[u] === k ? " selected" : ""}>${t}</option>`).join("")}</select></label>`).join("")}</div></fieldset>`;
+const sat = (f) => Object.fromEntries(ticked(f).map((u) => [u, $(`[name=x${u}]`, f).value]).filter(([, v]) => v));
 const ticked = (f) => { const a = $$("[name=unit]:checked", f).map((x) => x.value); if (!a.length) throw new Error("Please tick at least one unit."); return a; };
 const creds = (a) => `<table class="cred"><tr><th>Name</th><th>Username</th><th>Password</th></tr>${a.map((x) => `<tr><td>${esc(x.name)}</td><td class="mono">${esc(x.username)}</td><td class="mono">${esc(x.password)}</td></tr>`).join("")}</table><button class="btn q" id="copy" type="button">Copy the list</button>`;
 const bindCopy = (a) => { $("#copy").onclick = async (e) => { try { await navigator.clipboard.writeText(a.map((x) => `${x.name}\nWebsite: ${location.origin + location.pathname}\nUsername: ${x.username}\nPassword: ${x.password}`).join("\n\n")); e.target.textContent = "Copied"; } catch { toast("Copying was blocked. Please select the list and copy it."); } }; };
@@ -236,14 +242,14 @@ async function studentsPage() {
   const draw = () => {
     if (!$("#stu")) return;
     $("#ch").textContent = list.length ? `Your students (${list.length})` : "Your students";
-    $("#stu").innerHTML = list.map((s) => `<div class="stu${s.active ? "" : " off"}" data-u="${esc(s.username)}"><div><strong>${esc(s.name)}</strong><span class="mono">${esc(s.username)}</span></div><div><span>${s.active ? (s.seen ? "Last seen " + new Date(s.seen).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "Has not signed in yet") : "Paused"}<br>${s.units.length ? "Done: " + s.units.map((u) => `${u} ${s.done[u] || 0}/${D.units.find((x) => x.id === u).topics.reduce((a, t) => a + t.qs.length, 0)}`).join(", ") : "No units open"}</span></div><div class="do"><a class="btn" href="#/log/${encodeURIComponent(s.username)}">Answers</a><button class="btn q" data-d="edit">Edit</button><button class="btn q" data-d="pw">New password</button>${s.device ? `<button class="btn q" data-d="device">Reset device</button>` : ""}<button class="btn q" data-d="pause">${s.active ? "Pause" : "Resume"}</button></div></div>`).join("") || `<p class="msg">No students yet.</p>`;
+    $("#stu").innerHTML = list.map((s) => `<div class="stu${s.active ? "" : " off"}" data-u="${esc(s.username)}"><div><strong>${esc(s.name)}</strong><span class="mono">${esc(s.username)}</span></div><div><span>${s.active ? (s.seen ? "Last seen " + new Date(s.seen).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "Has not signed in yet") : "Paused"}<br>${s.units.length ? "Done: " + s.units.map((u) => `${u} ${s.done[u] || 0}/${D.units.find((x) => x.id === u).topics.reduce((a, t) => a + t.qs.length, 0)}`).join(", ") : "No units open"}<br>${examLine(s)}</span></div><div class="do"><a class="btn" href="#/progress/${encodeURIComponent(s.username)}">Progress</a><a class="btn q" href="#/log/${encodeURIComponent(s.username)}">Answers</a><button class="btn q" data-d="edit">Edit</button><button class="btn q" data-d="pw">New password</button>${s.device ? `<button class="btn q" data-d="device">Reset device</button>` : ""}<button class="btn q" data-d="pause">${s.active ? "Pause" : "Resume"}</button></div></div>`).join("") || `<p class="msg">No students yet.</p>`;
   };
   const show = (title, a) => { $("#made").innerHTML = `<div class="box" role="status"><h2>${title}</h2><p>Copy this now and give it to your students.</p>${creds(a)}</div>`; bindCopy(a); $("#made").scrollIntoView({ block: "center" }); };
   onSubmit($("#add"), async (d, f) => {
     const names = d.names.split("\n").map((x) => x.trim()).filter(Boolean);
     if (!names.length) throw new Error("Please write at least one name.");
     if (names.length > 60) throw new Error("Please add at most 60 students at a time.");
-    const us = ticked(f), taken = new Set([me.username, ...list.map((s) => s.username)]), a = names.map((name) => ({ name, username: newUser(name, taken), password: newPw(), units: us }));
+    const us = ticked(f), exams = sat(f), taken = new Set([me.username, ...list.map((s) => s.username)]), a = names.map((name) => ({ name, username: newUser(name, taken), password: newPw(), units: us, exams }));
     const { added } = await api("students", { list: a }); added.forEach((x, i) => (a[i].username = x.username)); f.reset(); show(a.length === 1 ? "Student added" : `${a.length} students added`, a); await load();
   });
   $("#stu").onclick = async (e) => {
@@ -258,9 +264,9 @@ async function studentsPage() {
       if (b.dataset.d === "pause") { b.disabled = true; await api(url, { active: !s.active }); await load(); return; }
       if (b.dataset.d === "edit") {
         if ($("form", row)) return $("form", row).remove();
-        row.insertAdjacentHTML("beforeend", `<form><label class="f">Name<input name="name" required value="${esc(s.name)}"></label>${unitPick(s.units)}<p class="err" role="alert"></p><div class="row"><button class="btn" type="submit">Save</button><button class="btn x" type="button">Remove student</button></div></form>`);
+        row.insertAdjacentHTML("beforeend", `<form><label class="f">Name<input name="name" required value="${esc(s.name)}"></label>${unitPick(s.units, s.exams)}<p class="err" role="alert"></p><div class="row"><button class="btn" type="submit">Save</button><button class="btn x" type="button">Remove student</button></div></form>`);
         const f = $("form", row), x = $(".x", f);
-        onSubmit(f, async (d) => { await api(url, { name: d.name, units: ticked(f) }); await load(); });
+        onSubmit(f, async (d) => { await api(url, { name: d.name, units: ticked(f), exams: sat(f) }); await load(); });
         x.onclick = async () => { if (!x.dataset.sure) { x.dataset.sure = 1; x.textContent = "Remove for good, with all progress?"; return; } x.disabled = true; try { await api(url, {}, "DELETE"); await load(); } catch (y) { setErr(f, y.message); x.disabled = false; } };
       }
     } catch (x) { toast(x.message); }
@@ -326,10 +332,10 @@ function checkPart(b, q, paint) {
   const was = !!S.done[q.id]; const say = $(".fb", slot); void say.offsetWidth; say.classList.add("now"); // plays again on every press
   if (field && out.r === 1) field.blur(); // otherwise it stays open, ready for another try
   const res = (S.res[q.id] ||= []), same = res[j] === out.r; res[j] = out.r;
-  if (!same) dirty.log.push({ i: q.id, p: j, a, r: out.r, t: Date.now(), n: rid() }); // pressing Check twice on the same answer counts once
+  if (!same) { const e = { i: q.id, p: j, a, r: out.r, t: Date.now(), n: rid() }; dirty.log.push(e); past?.push(e); } // pressing Check twice on the same answer counts once
   if (!S.done[q.id] && q.p.every((_, x) => !q.k?.[x] || [1, 3, 4].includes(res[x]))) mark("done", q.id, true);
   if (out.r === 1 || out.r === 3) confetti(say, !was && S.done[q.id] ? 70 : 24);
-  clearTimeout(flushTimer); flushTimer = setTimeout(flush, 700); paint();
+  clearTimeout(flushTimer); flushTimer = setTimeout(flush, 700); paint(); newBadges();
 }
 async function showAnswer(b, latex) {
   if (!latex) { b.innerHTML = `<span class="ph">Write your answer</span>`; return; }
@@ -428,7 +434,7 @@ async function assignResults(id) {
 /* the log of answers and mistakes */
 async function logPage(name) {
   document.title = "Answers | Peter²"; const h = location.hash, own = name === null;
-  page(`<section class="hero"><div class="w">${own ? "" : crumb([["Students", "#/students"], ["Answers"]])}<h1 id="ln">${own ? "My answers" : "Answers"}</h1><p id="lp">Every answer checked on the site, with the mistakes.</p></div></section><main class="w" id="lm"><p class="msg">Loading…</p></main>`);
+  page(`<section class="hero"><div class="w">${own ? "" : crumb([["Students", "#/students"], ["Answers"]])}<h1 id="ln">${own ? "My answers" : "Answers"}</h1><p id="lp">Every answer checked on the site, with the mistakes.</p>${sub(name, "log")}</div></section><main class="w" id="lm"><p class="msg">Loading…</p></main>`);
   try {
     if (own) await flush();
     const r = await api(own ? "log" : `students/${encodeURIComponent(name)}/log`); if (gone(h)) return;
@@ -453,6 +459,78 @@ ${weak.length ? `<div class="box tb"><h2>Mistakes by topic</h2><table class="res
   } catch (e) { fail("#lm")(e); }
 }
 
+/* the student's own record: streak, badges, mistakes and progress by topic */
+let past = null, pastAt = 0, had = null; // past: every checked answer, kept up to date while the student works
+let getting = null;
+async function myLog(fresh) {
+  if (past && !fresh && Date.now() - pastAt < 6e5) return past;
+  return (getting ||= (async () => { await flush(); const u = me.username, l = (await api("log")).log; if (me?.username !== u) return []; past = l; pastAt = Date.now(); had = new Set(myBadges().filter((b) => b.got).map((b) => b.id)); return past; })().finally(() => (getting = null)));
+}
+const tried = (log, done = {}) => { const by = new Map(); for (const x of log) if (Q[x.i]) (by.get(x.i) || by.set(x.i, []).get(x.i)).push(x); return [...by].map(([id, l]) => ({ q: Q[id], log: l, o: outcome(Q[id], l, done[id])[0], t: l.at(-1).t })); };
+const wrongOnes = (log) => tried(log).filter((x) => x.o === "no" && me.units.includes(x.q.u.id)).sort((a, b) => b.t - a.t);
+const topicsOf = (us) => D.units.filter((u) => us.includes(u.id)).flatMap((u) => u.topics.map((t) => ({ u: u.id, n: t.n, name: t.name, qs: t.qs })));
+const allBadges = (log, done, us) => badges(tried(log), log, streak(log, done), topicsOf(us), done);
+const myBadges = () => allBadges(past, S.done, me.units);
+const BI = {
+  star: '<path d="m24 9 4.600 9.400 10.400 1.500-7.500 7.300 1.800 10.300L24 32.600l-9.300 4.900 1.800-10.300L9 19.900l10.400-1.500z"/>', fire: '<path d="M25 7c1 7 10 11 10 20a11 11 0 0 1-22 0c0-5 3-8 5-11 1 3 2 4 4 5 1-5 0-9 3-14z"/>',
+  bolt: '<path d="M27 7 12 27h9l-2 14 17-21H26z"/>', cup: '<path d="M15 10h18v3h6c0 8-3 11-8 12-1.500 2.500-3 3.500-5 4v5h6v4H16v-4h6v-5c-2-.5-3.500-1.500-5-4-5-1-8-4-8-12h6z"/>',
+};
+const medal = (k) => `<svg viewBox="0 0 48 48" aria-hidden="true" class="md ${k}"><circle cx="24" cy="24" r="23"/><g>${BI[k]}</g></svg>`;
+function newBadges() { // shown as soon as it is earned
+  if (me.role === "teacher" || !past || !had) return;
+  const got = myBadges().filter((b) => b.got && !had.has(b.id)); if (!got.length) return; got.forEach((b) => had.add(b.id));
+  $("#won")?.remove(); const b = got[0];
+  document.body.insertAdjacentHTML("beforeend", `<div id="won" role="status">${medal(b.kind)}<div><span>New badge${got.length > 1 ? `, and ${got.length - 1} more` : ""}</span><strong>${esc(b.name)}</strong><span>${esc(b.text)}</span></div><button class="btn q" type="button">Close</button></div>`);
+  const w = $("#won"); $("button", w).onclick = () => w.remove(); setTimeout(() => w.remove(), 9000); confetti(w, 50);
+}
+const streakText = (s) => s.n ? (s.today ? "Well done, you practised today." : "Practise today to keep it.") : "Check an answer today to start one.";
+const streakChip = (s) => `<a class="chip stk${s.n ? "" : " off"}" href="#/progress">${medal("fire")}<div><strong>${n(s.n, "day")}</strong><span>streak</span></div><div class="wk" aria-hidden="true">${s.week.map((d) => `<i class="${d.on ? "on" : ""}">${new Date(d.d + "T12:00:00").toLocaleDateString("en-GB", { weekday: "narrow" })}</i>`).join("")}</div><span class="tx">${streakText(s)}</span></a>`;
+const examChips = (s) => coming(s.exams, s.units, today()).map((x) => `<div class="chip ex${x.days !== null && x.days <= 14 ? " soon" : ""}"><b>${x.u}</b><div><strong>${x.days === null ? x.label : x.days === 0 ? "Today" : n(x.days, "day")}</strong><span>${x.days === null ? "Exam date not published yet" : `${x.days ? "until the exam" : "Good luck!"}`}</span></div>${x.date ? `<span class="tx">${day(x.date)}, ${x.part}</span>` : ""}</div>`).join("");
+const examLine = (s) => { const a = s.units.filter((u) => sessions(u)[s.exams[u]]).map((u) => `${u} ${sessions(u)[s.exams[u]][0]}`), k = s.units.length - a.length; return a.length ? `Exams: ${a.join(", ")}${k ? `, ${k} not chosen` : ""}` : "No exam session chosen"; };
+const sub = (name, on) => `<nav class="seg pu" aria-label="Show">${[["progress", "Progress"], ...(name === null ? [["mistakes", "Mistakes"]] : []), ["log", "Answers"]].map(([k, t]) => `<a href="#/${k}${name === null ? "" : "/" + encodeURIComponent(name)}"${k === on ? ' aria-current="page"' : ""}>${t}</a>`).join("")}</nav>`;
+const small = (k, t, d) => `<a class="sm" href="#/${k}"><svg viewBox="0 0 48 48" aria-hidden="true">${k === "mistakes" ? '<path d="M37 24a13 13 0 1 1-4-9.400" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M36 6v11H25z" fill="currentColor"/>' : '<path d="M8 40V27h8v13zM20 40V17h8v23zM32 40V8h8v32z" fill="currentColor"/>'}</svg><strong>${t}${k === "mistakes" ? ' <b id="mk0" hidden></b>' : ""}</strong><span>${d}</span></a>`;
+async function mistakesPage() {
+  document.title = "My mistakes | Peter²"; const h = location.hash;
+  page(`<section class="hero"><div class="w"><h1>My mistakes</h1><p>Try the questions you got wrong again. A question leaves this list when all its answers are right.</p>${sub(null, "mistakes")}</div></section><main class="w" id="mm"><p class="msg">Loading…</p></main>`);
+  try {
+    const a = wrongOnes(await myLog(true)); if (gone(h)) return; const by = new Map(); for (const x of a) by.set(x.q.t, (by.get(x.q.t) || 0) + 1);
+    $("#mm").innerHTML = a.length ? `<p class="act"><a class="btn" href="#/mistakes/all">Practise ${a.length > 20 ? "the latest 20" : a.length > 1 ? `all ${a.length}` : "it now"}</a></p><ol class="topics mt">${topicsOf(me.units).map((t) => ({ t, k: by.get(Q[t.qs[0].id].t) })).filter((x) => x.k).map(({ t, k }) => `<li><a href="#/mistakes/${t.u}/${t.n}"><b>${t.u}</b><strong>${esc(t.name)}</strong><span>${n(k, "question")} to fix</span></a></li>`).join("")}</ol>` : `<p class="msg">${past.length ? "You have no mistakes to fix. Well done!" : "Nothing here yet. Questions you get wrong will appear here."}</p>`;
+  } catch (e) { fail("#mm")(e); }
+}
+async function mistakesDo(u, t) {
+  const h = location.hash; page(`<p class="msg" id="aw">Loading…</p>`);
+  try {
+    let a = wrongOnes(await myLog()).filter((x) => u === "all" || (x.q.u.id === u && x.q.t.n === +t)).map((x) => x.q); if (gone(h)) return; if (!a.length) return void (location.hash = "#/mistakes");
+    a = a.slice(0, 20);
+    for (const q of a) q.p.forEach((_, j) => { if (q.k?.[j] && ![1, 3].includes(past.filter((x) => x.i === q.id && x.p === j).at(-1)?.r)) { if (S.answers[q.id]) S.answers[q.id][j] = ""; if (S.res[q.id]) S.res[q.id][j] = null; } }); // wrong answers start empty again; the log keeps them
+    document.title = "My mistakes | Peter²";
+    questions(a, `<section class="hero"><div class="w">${crumb([["My mistakes", "#/mistakes"], [u === "all" ? "Latest" : a[0].t.name]])}<h1>Try again <small>${u === "all" ? n(a.length, "question") : `${u}, ${esc(a[0].t.name)}`}</small></h1><p>Your wrong answers are cleared, so you can start fresh. The answers you got right are still there.</p></div></section>`, `<div class="next"><span></span><a class="btn" href="#/mistakes">Back to my mistakes</a></div>`, null, true);
+  } catch (e) { fail("#aw")(e); }
+}
+// strong, getting there or weak: the share of tried questions that were right first time, with half for those fixed later
+const PARTS = [["yes", "Right first time"], ["later", "Right after a mistake"], ["no", "Not right yet"]];
+const grade = (c) => { const k = c.yes + c.later + c.no, s = k ? (c.yes + c.later / 2) / k : 0; return !k ? ["few", "Not started", 9] : k < 3 ? ["few", "Try more questions", 9] : s >= 0.75 ? ["st", "Strong", s] : s >= 0.5 ? ["mi", "Getting there", s] : ["we", "Weak", s]; };
+async function progressPage(name) {
+  const h = location.hash, own = name === null; document.title = "Progress | Peter²";
+  page(`<section class="hero"><div class="w">${own ? "" : crumb([["Students", "#/students"], ["Progress"]])}<h1 id="ln">${own ? "My progress" : "Progress"}</h1><p>Strong and weak topics, exam dates, streak and badges.</p>${sub(name, "progress")}</div></section><main class="w" id="pm"><p class="msg">Loading…</p></main>`);
+  try {
+    let s = me, log, done = S.done; if (own) log = await myLog(true); else { const r = await api(`students/${encodeURIComponent(name)}/log`); s = r.student; log = r.log; done = r.done; }
+    if (gone(h)) return; if (!own) $("#ln").textContent = s.name;
+    const rows = tried(log), st = streak(log, done), bs = allBadges(log, done, s.units), got = bs.filter((b) => b.got), us = D.units.filter((u) => s.units.includes(u.id)), ex = examChips(s);
+    const count = (t) => { const c = { yes: 0, later: 0, no: 0 }; for (const x of rows) if (x.q.t === t && x.o in c) c[x.o]++; return c; };
+    const ts = us.flatMap((u) => u.topics.map((t) => { const c = count(t); return { u, t, c, k: c.yes + c.later + c.no, g: grade(c) }; })), weak = ts.filter((x) => x.g[0] === "we" || x.g[0] === "mi").sort((a, b) => a.g[2] - b.g[2]).slice(0, 3);
+    const tot = (u) => ts.reduce((a, x) => a + (x.u === u ? x.k : 0), 0), first = [...us].sort((a, b) => tot(b) - tot(a))[0]; // opens on the unit practised most
+    const next = bs.filter((b) => !b.got && b.kind !== "cup").slice(0, 6), cups = bs.filter((b) => !b.got && b.kind === "cup" && b.have).sort((a, b) => b.have / b.need - a.have / a.need).slice(0, 3);
+    const medalRow = (b) => `<li class="${b.got ? "" : "off"}">${medal(b.kind)}<strong>${esc(b.name)}</strong><span>${esc(b.text)}</span>${b.got ? "" : `${bar(b.have, b.need)}<span>${b.have} of ${b.need}</span>`}</li>`;
+    $("#pm").innerHTML = `<div class="chips pc">${streakChip(st)}${ex}</div>${ex ? `<p class="note">These are Pearson's dates. ${own ? "Your school gives you" : "The school gives"} the exact time.</p>` : own ? "" : `<p class="note">No exam session chosen. Press Edit beside this student on the Students page to choose one.</p>`}
+${weak.length ? `<div class="box"><h2>Work on these next</h2><ul class="nx">${weak.map((x) => `<li><strong>${x.u.id}, ${esc(x.t.name)}</strong><span class="gr ${x.g[0]}">${x.g[1]}</span>${own ? `<a class="btn q" href="${x.c.no ? `#/mistakes/${x.u.id}/${x.t.n}` : `#/${x.u.id}/${x.t.n}`}">${x.c.no ? "Fix mistakes" : "Practise"}</a>` : ""}</li>`).join("")}</ul></div>` : ""}
+<div class="box ch"><div class="lh"><h2>Topics</h2>${us.length > 1 ? `<div class="seg" role="group" aria-label="Unit">${us.map((u) => `<button data-u="${u.id}" aria-pressed="${u === first}">${u.id}</button>`).join("")}</div>` : ""}</div><p class="lg">${PARTS.map(([k, t]) => `<span><i class="${k}"></i>${t}</span>`).join("")}</p><div id="tc"></div></div>
+<h2>Badges (${got.length})</h2>${got.length ? `<ul class="bd">${got.reverse().map(medalRow).join("")}</ul>` : `<p class="note">${own ? "Get your first question right to win your first badge." : "No badges yet."}</p>`}<h2>Next badges</h2><ul class="bd">${[...cups, ...next].map(medalRow).join("")}</ul>`;
+    const draw = (id) => { $("#tc").innerHTML = ts.filter((x) => x.u.id === id).map(({ u, t, c, k, g }) => `<div class="tr"><a href="#/${u.id}/${t.n}">${t.n}. ${esc(t.name)}</a><span class="gr ${g[0]}">${g[1]}</span><div class="sb" aria-hidden="true">${PARTS.map(([p, l]) => (c[p] ? `<i class="${p}" style="flex-grow:${c[p]}" title="${l}: ${n(c[p], "question")}"></i>` : "")).join("")}</div><span class="nm">${k ? `${[[c.yes, "right first time"], [c.later, "after a mistake"], [c.no, "not right yet"]].filter(([v]) => v).map(([v, l]) => `${v} ${l}`).join(", ")}. ` : ""}${k} of ${t.qs.length} tried</span></div>`).join(""); };
+    draw(first?.id); if ($(".ch .seg")) $(".ch .seg").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; for (const x of b.parentNode.children) x.setAttribute("aria-pressed", x === b); draw(b.dataset.u); };
+  } catch (e) { fail("#pm")(e); }
+}
+
 /* past papers: whole papers as PDFs, locked like the question files and drawn on the page with PDF.js */
 const paperName = (x) => `${x.s} ${x.y}${x.r ? " (R)" : ""}${x.k ? " " + x.k : ""}`;
 function papersPage(u) {
@@ -472,21 +550,22 @@ async function paperPage(u, x, k) {
     const d = await m.getDocument({ data: new Uint8Array(b), standardFontDataUrl: new URL("lib/pdf/fonts/", document.baseURI).href, isEvalSupported: false }).promise;
     if (location.hash !== h) return d.destroy(); pdf = d;
     const box = $("#pg"), v = (await d.getPage(1)).getViewport({ scale: 1 }); if (location.hash !== h) return;
-    box.innerHTML = Array.from({ length: d.numPages }, (_, i) => `<div class="pp" data-n="${i + 1}" role="img" aria-label="Page ${i + 1} of ${d.numPages}" style="aspect-ratio:${v.width}/${v.height}"></div>`).join("");
+    box.innerHTML = Array.from({ length: d.numPages }, (_, i) => `<div class="pp" data-dz="${u.id}-${x.id}-${k}|${i + 1}" data-n="${i + 1}" role="img" aria-label="Page ${i + 1} of ${d.numPages}" style="aspect-ratio:${v.width}/${v.height}"></div>`).join("");
     const draw = async (el) => {
       if (el.dataset.on) return; el.dataset.on = 1;
       try {
         const p = await d.getPage(+el.dataset.n), a = p.getViewport({ scale: 1 }), c = document.createElement("canvas"), z = p.getViewport({ scale: Math.min(2400, Math.max(1500, el.clientWidth * devicePixelRatio)) / a.width });
-        c.width = z.width; c.height = z.height; el.style.aspectRatio = `${a.width}/${a.height}`; await p.render({ canvasContext: c.getContext("2d"), viewport: z }).promise; if (el.dataset.on) el.replaceChildren(c);
+        c.width = z.width; c.height = z.height; el.style.aspectRatio = `${a.width}/${a.height}`; await p.render({ canvasContext: c.getContext("2d"), viewport: z }).promise; if (el.dataset.on) { el.replaceChildren(c); ink(el); }
       } catch (e) { delete el.dataset.on; if (pdf === d) console.error(e); }
     };
     // pages far from the screen are cleared again, so a long paper does not fill a phone's memory
     const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) draw(e.target); else if (e.target.firstChild) { e.target.replaceChildren(); delete e.target.dataset.on; } }), { rootMargin: "1500px 0px" });
-    $$(".pp", box).forEach((el) => io.observe(el)); box.oncontextmenu = (e) => e.preventDefault(); // papers are for reading here, so no "save image" menu
+    $$(".pp", box).forEach((el) => io.observe(el)); drawButton(me.username, toast); box.oncontextmenu = (e) => e.preventDefault(); // papers are for reading here, so no "save image" menu
   } catch (e) { if (location.hash === h) $("#pg").innerHTML = `<p class="msg">${esc(e.status ? e.message : "This paper did not open. Please refresh the page and try again.")}</p>`; if (!e.status) console.error(e); }
 }
 
 async function route() {
+  endDraw();
   if (pdf) { pdf.destroy(); pdf = null; }
   window.mathVirtualKeyboard?.hide();
   urls.splice(0).forEach(URL.revokeObjectURL);
@@ -510,6 +589,8 @@ let d; try { d = await loadQuestions(); } catch (e) { app.innerHTML = `<p id="ms
   if (a === "assignments") return myAssignPage();
   if (a === "a" && b) return me.role === "teacher" ? assignResults(b) : assignDo(b);
   if (a === "log") return logPage(me.role === "teacher" ? decodeURIComponent(b || "") : null);
+  if (a === "progress") return progressPage(me.role === "teacher" ? decodeURIComponent(b || "") : null);
+  if (a === "mistakes" && me.role !== "teacher") return b ? mistakesDo(b, c) : mistakesPage();
   if (a === "account") return accountPage();
   homePage();
 }
