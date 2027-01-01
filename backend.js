@@ -240,6 +240,7 @@ export async function api(path, b = {}, method = "GET", last = false) {
   if (a === "assignments") return assignments(id, b, method);
   if (me.role !== "teacher") throw new Err(403, "Only the teacher can do this.");
   if (path === "level") { await commit([patch("qb_meta/levels", { [b.id]: b.level }, [fp(b.id)])]); return { ok: true }; }
+  if (path === "logins") { const [us, ss, dv] = await Promise.all([list("qb_users"), list("qb_secrets"), list("qb_device")]), has = new Set(dv.map((x) => x.$)), pw = Object.fromEntries(ss.map((x) => [x.$, x.password])); return { students: us.map((x) => ({ ...shown(x.$, x), password: pw[x.$] || "", device: has.has(x.$) })).sort((a, b) => a.name.localeCompare(b.name)) }; } // the rules let only the teacher read these
   if (path === "class") return wholeClass();
   if (path === "groups") return saveGroup(b, method === "DELETE");
   if (a === "students" && !id) return method === "POST" ? addStudents(b) : listStudents();

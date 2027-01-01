@@ -1,5 +1,5 @@
 // Pages for the teacher: class overview, parent report, worksheet maker, and the groups box on the Students page.
-import { $, $$, esc, n, page, api, crumb, toast, level, LV, day, today, href, fail, gone, tried, grade, PARTS, pictures, picker, PICK, onSubmit, Q, D, tray, setTray, photo } from "./app.js";
+import { $, $$, esc, n, page, api, crumb, toast, level, LV, day, today, href, fail, gone, tried, grade, PARTS, pictures, picker, PICK, onSubmit, stuTabs, Q, D, tray, setTray, photo } from "./app.js";
 import { streak } from "./stats.js";
 import { coming } from "./exams.js";
 const plain = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
@@ -111,4 +111,29 @@ export function worksheetPage() {
     $("#wg").onclick = async () => { const t = document.title; await Promise.all($$("#ws img").map((i) => i.decode().catch(() => {}))); document.title = title; print(); document.title = t; };
     $("#wp").scrollIntoView({ behavior: "smooth" });
   });
+}
+
+// ---- logins: one ready message for each student, with the link, username and password
+const sent = new Set(), SITE = () => location.origin + location.pathname;
+const loginText = (s) => `Hello ${s.name.split(" ")[0]},\nHere is your login for Peter², your maths practice website.\n\nWebsite: ${SITE()}\nUsername: ${s.username}\nPassword: ${s.password}\n\nOpen the link on your own phone, tablet or computer. Your account works only on the first device you sign in on.\n\nMr. Peter Magdy`;
+export async function loginsPage(one) {
+  document.title = "Share logins | Peter²"; const h = location.hash;
+  page(`<section class="hero"><div class="w"><h1>Share logins</h1><p>Send each student the website link with their own username and password.</p>${stuTabs("students/share")}</div></section><main class="w" id="lo"><p class="msg">Loading…</p></main>`);
+  try {
+    const all = (await api("logins")).students; if (gone(h)) return;
+    if (!all.length) return void ($("#lo").innerHTML = `<p class="msg">Add your students first, on the <a href="#/students">Students</a> page.</p>`);
+    const gs = groupsOf(all), can = !!navigator.share;
+    $("#lo").innerHTML = `<div class="box clf"><label class="f">Find a student<input id="lq" type="search" autocomplete="off" placeholder="Name"></label>${gs.length ? `<label class="f">Group<select id="lg"><option value="">Everyone</option>${gs.map((g) => `<option>${esc(g)}</option>`).join("")}</select></label>` : ""}<label class="lw"><input type="checkbox" id="ln0">Only students who have not signed in yet</label></div><div id="ll"></div>`;
+    if (one) { const s = all.find((x) => x.username === one); if (s) $("#lq").value = s.name; }
+    const draw = () => {
+      const q = $("#lq").value.trim().toLowerCase(), g = $("#lg")?.value, list = all.filter((s) => (!q || (s.name + " " + s.username).toLowerCase().includes(q)) && (!g || s.groups.includes(g)) && (!$("#ln0").checked || !(s.seen || s.device)));
+      $("#ll").innerHTML = list.map((s) => `<article class="box lc" data-u="${esc(s.username)}"><div class="lh"><h2>${esc(s.name)}</h2><span class="gr ${!s.active ? "we" : s.seen || s.device ? "st" : "few"}">${!s.active ? "Paused" : s.seen || s.device ? "Has signed in" : "Not signed in yet"}</span></div><dl><div><dt>Username</dt><dd class="mono">${esc(s.username)}</dd></div><div><dt>Password</dt><dd class="mono">${s.password ? esc(s.password) : "Not saved"}</dd></div></dl>${s.password ? `<div class="row">${can ? `<button type="button" class="btn" data-d="share">Share</button>` : ""}<button type="button" class="btn${can ? " q" : ""}" data-d="copy">Copy message</button>${sent.has(s.username) ? '<span class="note">Sent or copied</span>' : ""}</div><details><summary>See the message</summary><pre>${esc(loginText(s))}</pre></details>` : `<p class="note">Press New password beside this student on the <a href="#/students">Students</a> page, then come back.</p>`}</article>`).join("") || `<p class="msg">No students like that.</p>`;
+    };
+    draw(); $("#lq").oninput = draw; $("#ln0").onchange = draw; if ($("#lg")) $("#lg").onchange = draw;
+    $("#ll").onclick = async (e) => {
+      const b = e.target.closest("[data-d]"); if (!b) return; const s = all.find((x) => x.username === b.closest("article").dataset.u), text = loginText(s);
+      try { if (b.dataset.d === "share") await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast(`Copied. Paste it in your chat with ${s.name.split(" ")[0]}.`, true); } sent.add(s.username); draw(); }
+      catch (x) { if (x.name !== "AbortError") toast(b.dataset.d === "share" ? "Sharing did not open. Please press Copy message." : "Copying was blocked. Open See the message and copy it there."); }
+    };
+  } catch (e) { fail("#lo")(e); }
 }
