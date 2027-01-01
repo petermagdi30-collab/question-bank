@@ -13,6 +13,7 @@ const cleanUser = (s) => { s = String(s ?? "").trim().toLowerCase(); if (!/^[a-z
 const cleanPw = (s) => { if (typeof s !== "string" || s.length < 8 || s.length > 200) throw new Err(400, "A password needs at least 8 characters."); return s; };
 const unitsOf = (a) => { const u = UNITS.filter((x) => Array.isArray(a) && a.includes(x)); if (!u.length) throw new Err(400, "Please tick at least one unit."); return u; }; // the teacher picks any mix
 const examsOf = (b, units) => Object.fromEntries(units.filter((u) => /^20\d\d-\d\d$/.test(b?.[u])).map((u) => [u, b[u]])); // the exam session of each unit
+const cleanGroup = (s) => String(s ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
 const goodId = (id) => typeof id === "string" && /^(1H|2H|P1|P2|S1|M1)\|.{3,60}$/.test(id);
 const email = (u) => `${u}@${DOMAIN}`;
 
@@ -86,7 +87,7 @@ async function claimDevice(u) {
 
 /* who is signed in */
 let me = null, levels = {};
-const shown = (u, x) => ({ username: u, name: x.name, role: "student", units: x.units || [], exams: x.exams || {}, active: x.active !== false, created: x.created || 0, seen: x.seen || null });
+const shown = (u, x) => ({ username: u, name: x.name, role: "student", units: x.units || [], exams: x.exams || {}, groups: x.groups || [], active: x.active !== false, created: x.created || 0, seen: x.seen || null });
 async function who() {
   const mail = ses.mail.toLowerCase();
   if (!mail.endsWith("@" + DOMAIN)) {
@@ -127,7 +128,7 @@ const readLog = async (u) => (await query("qb_log", "user", "EQUAL", u)).sort((a
 
 /* students: each has a Firebase account, shared with the practice hub if it was made there */
 async function addStudents(b) {
-  const ready = (b.list || []).map((x) => ({ u: cleanUser(x.username), name: cleanName(x.name), units: unitsOf(x.units), exams: x.exams, pw: cleanPw(x.password) }));
+  const ready = (b.list || []).map((x) => ({ u: cleanUser(x.username), name: cleanName(x.name), units: unitsOf(x.units), exams: x.exams, group: cleanGroup(x.group), pw: cleanPw(x.password) }));
   if (!ready.length) throw new Err(400, "Please add at least one student.");
   const added = [];
   for (const x of ready) {
@@ -136,7 +137,7 @@ async function addStudents(b) {
       try { j = await account("signUp", { email: email(x.u), password: x.pw, returnSecureToken: true }); }
       catch (e) { if (!/^EMAIL_EXISTS/.test(e.code) || k > 30) throw e; x.u = base + k; }
     }
-    const d = { uid: j.localId, name: x.name, units: x.units, exams: examsOf(x.exams, x.units), active: true, created: Date.now(), seen: null };
+    const d = { uid: j.localId, name: x.name, units: x.units, exams: examsOf(x.exams, x.units), groups: x.group ? [x.group] : [], active: true, created: Date.now(), seen: null };
     try { await commit([put("qb_users/" + x.u, d), put("qb_secrets/" + x.u, { password: x.pw })]); }
     catch (e) { await account("delete", { idToken: j.idToken }).catch(() => {}); throw e; }
     added.push(shown(x.u, d));
@@ -161,6 +162,19 @@ async function changeStudent(u, b, remove) {
   if (b.device === "reset") { await commit([del("qb_device/" + u)]); return { ok: true }; }
   const d = {}; if (b.active !== undefined) d.active = !!b.active; if (b.units !== undefined) d.units = unitsOf(b.units); if (b.exams !== undefined) d.exams = examsOf(b.exams, d.units || x.units || []); if (b.name !== undefined) d.name = cleanName(b.name);
   await commit([patch("qb_users/" + u, d)]); return { student: shown(u, { ...x, ...d }) };
+}
+
+// A group is a name kept on each of its students. from: the group to change, or "" for a new one; no members removes it.
+async function saveGroup({ from = "", name: to = "", members = [] }, remove) {
+  const us = await list("qb_users"), set = new Set(members), w = []; to = cleanGroup(to);
+  if (!remove) { if (!to) throw new Err(400, "Please give the group a name."); if (!set.size) throw new Err(400, "Please tick at least one student."); if (to !== from && us.some((u) => (u.groups || []).some((g) => g.toLowerCase() === to.toLowerCase() && g !== from))) throw new Err(400, "There is already a group with this name."); }
+  for (const u of us) { const old = u.groups || [], g = old.filter((x) => x !== from && x !== to); if (!remove && set.has(u.$)) g.push(to); g.sort(); if (g.join("|") !== [...old].sort().join("|")) w.push(patch("qb_users/" + u.$, { groups: g })); }
+  if (w.length) await commit(w); return { ok: true };
+}
+async function wholeClass() {
+  const [us, ps, ls] = await Promise.all([list("qb_users"), allProgress(), list("qb_log")]), by = {};
+  for (const d of ls.sort((a, b) => (a.$ < b.$ ? -1 : 1))) (by[d.user] ||= []).push(...(d.e || []).map((x) => JSON.parse(x)));
+  return { students: us.map((x) => ({ ...shown(x.$, x), done: ps[x.$]?.done || {}, log: (by[x.$] || []).sort((a, b) => a.t - b.t) })).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
 async function assignments(id, b, method) {
@@ -226,6 +240,8 @@ export async function api(path, b = {}, method = "GET", last = false) {
   if (a === "assignments") return assignments(id, b, method);
   if (me.role !== "teacher") throw new Err(403, "Only the teacher can do this.");
   if (path === "level") { await commit([patch("qb_meta/levels", { [b.id]: b.level }, [fp(b.id)])]); return { ok: true }; }
+  if (path === "class") return wholeClass();
+  if (path === "groups") return saveGroup(b, method === "DELETE");
   if (a === "students" && !id) return method === "POST" ? addStudents(b) : listStudents();
   if (a === "students" && sub === "log") { const [x, log, p] = await Promise.all([student(id), readLog(id), query("qb_progress", "user", "EQUAL", id)]); return { student: shown(id, x), log, ...merge(p) }; }
   if (a === "students") return changeStudent(id, b, method === "DELETE");

@@ -21,3 +21,15 @@ export function badges(rows, log, st, topics, done) {
     ...topics.map((t) => b("cup", `t${t.u}-${t.n}`, t.name, `Finish every question in ${t.u} topic ${t.n}`, t.qs.filter((q) => done[q.id]).length, t.qs.length)),
   ];
 }
+// Smart revision: a question with a mistake comes back 2 days later. Each time it is fully right when due, it waits longer
+// (5, then 12 days) and is then learned. Another mistake starts it again. log: one question's checked answers, oldest first.
+const GAP = [2, 5, 12];
+export function revision(log, parts) {
+  const by = new Map(); for (const x of log) { const d = key(x.t); by.set(d, [...(by.get(d) || []), x]); }
+  let lv = -1, due = "";
+  for (const [d, a] of by) {
+    if (a.some((x) => ![1, 3].includes(x.r))) { lv = 0; due = back(d, -GAP[0]); }
+    else if (lv >= 0 && d >= due && parts.every((p) => a.some((x) => x.p === p))) { lv++; if (lv === GAP.length) lv = -1; else due = back(d, -GAP[lv]); }
+  }
+  return lv < 0 ? null : { lv, due };
+}

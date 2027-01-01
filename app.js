@@ -3,7 +3,9 @@ import { check, parseKey } from "./lib/check.mjs";
 import { api as call, file, questions as loadQuestions } from "./backend.js";
 import { ink, drawButton, endDraw } from "./draw.js";
 import { coming, sessions, open as openSessions } from "./exams.js";
-import { streak, badges } from "./stats.js";
+import { streak, badges, revision } from "./stats.js";
+import { sheetButton, endSheet, forgetSheets } from "./sheet.js";
+import { classPage, reportPage, worksheetPage, groupBox } from "./more.js";
 const app = document.getElementById("app"), LV = ["Easy", "Medium", "Hard"], GROUP = { IGCSE: "OL: International GCSE Maths A", AS: "AS: International AS Level" };
 const UN = [["OL", ["1H", "2H"]], ["AS", ["P1", "P2", "S1", "M1"]]];
 const clean = () => ({ done: {}, saved: {}, answers: {}, log: [] });
@@ -76,8 +78,8 @@ const TABS = { // small versions of the home page icons
   assignments: '<rect x="4" y="4" width="16" height="17.5" rx="2.5" fill="currentColor"/><rect x="8" y="2" width="8" height="4.5" rx="1.5" fill="currentColor" stroke="var(--tab)" stroke-width="1.5"/><path d="M8 11.500h8M8 16h5" stroke="var(--tab)" stroke-width="2" stroke-linecap="round"/>',
 };
 const head = (home) => { // the home page has the same buttons as large icons, so the small ones stay off it
-  const h = location.hash || "#/", a = h.split("/")[1], here = (k) => (a === k || (k === "progress" && ["mistakes", "log"].includes(a)) || (k === "bank" && units().some((u) => u.id === a)) ? ' aria-current="page"' : "");
-  const links = [...(me.role === "teacher" ? [["students", "Students"]] : [["progress", "My progress"]]), ["account", "Account"]];
+  const h = location.hash || "#/", a = h.split("/")[1], here = (k) => (a === k || (k === "progress" && ["mistakes", "revision", "log"].includes(a)) || (k === "bank" && units().some((u) => u.id === a)) ? ' aria-current="page"' : "");
+  const links = [...(me.role === "teacher" ? [["students", "Students"], ["class", "Class"]] : [["progress", "My progress"]]), ["account", "Account"]];
   const tab = (k, t, more = "") => `<a href="#/${k}"${here(k) || (k === "assignments" ? here("a") : "")}><svg viewBox="0 0 24 24" aria-hidden="true">${TABS[k]}</svg><span>${t}</span>${more}</a>`;
   return `${viewBar()}<header><div class="w"><div class="hb"><a class="b" href="#/">${photo("h")}<span>Peter²<small>Mr. Peter Magdy</small></span></a><nav aria-label="Account">${links.map(([k, t]) => `<a href="#/${k}"${here(k)}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div>${home ? "" : `<nav class="tabs" aria-label="Main">${tab("bank", "Question bank")}${tab("papers", "Past papers")}${tab("assignments", "Assignments", '<b id="an0" hidden></b>')}</nav>`}</div></header>`;
 };
@@ -149,9 +151,9 @@ const ICON_EYE = ic('<path d="M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 1
 function homePage() {
   document.title = "Peter²";
   const us = units(), ps = us.filter((u) => u.papers), tile = (k, t, d, more = "") => `<a class="big" href="#/${k}"><svg viewBox="0 0 104 104" aria-hidden="true">${ICONS[k]}</svg><strong>${t}${more}</strong><span>${d}</span></a>`;
-  page(`<section class="hero"><div class="w"><div><h1>Hello, ${esc(me.name)}</h1><p>What would you like to open?</p>${me.role === "teacher" ? `<button type="button" class="btn sv0" id="sv0">${ICON_EYE}Student view</button>` : ""}${installBtn("")}</div>${me.role === "teacher" ? "" : `<div class="chips" id="chips">${examChips(me)}</div>`}</div></section><main class="w">${us.length ? `<div class="bigs">${tile("bank", "Question bank", "Questions by topic")}${ps.length ? tile("papers", "Past papers", "Full papers and mark schemes") : ""}${tile("assignments", "Assignments", me.role === "teacher" ? "Give work and see results" : "Work from your teacher", ' <b id="an0" hidden></b>')}</div>${me.role === "teacher" ? "" : `<div class="two2">${small("mistakes", "My mistakes", "Practise the questions you got wrong")}${small("progress", "My progress", "Your topics, streak and badges")}</div>`}<div id="todo"></div>` : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`, true);
+  page(`<section class="hero"><div class="w"><div><h1>Hello, ${esc(me.name)}</h1><p>What would you like to open?</p>${me.role === "teacher" ? `<button type="button" class="btn sv0" id="sv0">${ICON_EYE}Student view</button>` : ""}${installBtn("")}</div>${me.role === "teacher" ? "" : `<div class="chips" id="chips">${examChips(me)}</div>`}</div></section><main class="w">${us.length ? `<div class="bigs">${tile("bank", "Question bank", "Questions by topic")}${ps.length ? tile("papers", "Past papers", "Full papers and mark schemes") : ""}${tile("assignments", "Assignments", me.role === "teacher" ? "Give work and see results" : "Work from your teacher", ' <b id="an0" hidden></b>')}</div>${me.role === "teacher" ? `<div class="two2">${small("class", "Class overview", "What your students find hard")}${small("worksheet", "Worksheet maker", "Print questions with your name on them")}</div>` : `<div class="two2 t3">${small("revision", "Smart revision", "Questions that come back to help you remember")}${small("mistakes", "My mistakes", "Practise the questions you got wrong")}${small("progress", "My progress", "Your topics, streak and badges")}</div>`}<div id="todo"></div>` : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`, true);
   if ($("#sv0")) $("#sv0").onclick = async (e) => { const b = e.currentTarget; b.disabled = true; try { await openView(); } catch (x) { toast(x.message); b.disabled = false; } };
-  if (me.role !== "teacher") myLog().then((h) => { const el = $("#chips"); if (!el) return; if (!$(".stk", el)) el.insertAdjacentHTML("afterbegin", streakChip(streak(h, S.done))); const k = wrongOnes(h).length; if (k && $("#mk0")) { $("#mk0").hidden = false; $("#mk0").textContent = k; } }).catch(() => {});
+  if (me.role !== "teacher") myLog().then((h) => { const el = $("#chips"); if (!el) return; if (!$(".stk", el)) el.insertAdjacentHTML("afterbegin", streakChip(streak(h, S.done))); for (const [id, k] of [["#mk0", wrongOnes(h).length], ["#rv0", toRevise(h).filter((x) => x.due <= today()).length]]) if (k && $(id)) { $(id).hidden = false; $(id).textContent = k; } }).catch(() => {});
   if (me.role !== "teacher") myAssignments().then((a) => { if ($("#todo") && a.length) $("#todo").innerHTML = `<h2>Your assignments</h2>${todo(a)}`; }).catch((e) => toast(e.message));
 }
 function bankPage() {
@@ -246,7 +248,7 @@ function questions(qs, hero, foot, go, mixed) {
     $("#list").innerHTML = qs.map((q, k) => `<article id="q${k + 1}" data-k="${k + 1}"><h2>Question ${k + 1}</h2><div class="card"><div><div class="top"><span class="s">${mixed ? `${q.u.id}, ${esc(q.t.name)}<br>` : ""}${esc(q.s)}</span>${badge(k)}<b>${n(q.m, "mark")}</b></div><div class="pane" role="tabpanel" id="p${k + 1}" aria-labelledby="tq${k + 1}">${img(k, "q")}</div>${slots(q, k)}</div>
 <aside><div class="mk"><button class="sv" data-a="saved">${I.save}<span></span></button><button data-a="done">${I.done}<span></span></button></div><div role="tablist" aria-label="Question ${k + 1}"><button role="tab" id="tq${k + 1}" data-t="q" aria-controls="p${k + 1}" aria-selected="true">${I.q}Question</button><button role="tab" id="ta${k + 1}" data-t="a" aria-controls="p${k + 1}" aria-selected="false" tabindex="-1">${I.a}Mark scheme</button></div></aside></div></article>`).join("");
     qs.forEach((q, k) => $$(".slot", $("#q" + (k + 1))).forEach((el) => { const j = +el.dataset.j, a = S.answers[q.id]?.[j], r = S.res[q.id]?.[j]; if (a) fill(el, a); if (r != null) feedback(el, r); }));
-    paint(); showTray(); drawButton(peek ? null : me.username, toast); ink($("#list"));
+    paint(); showTray(); drawButton(peek ? null : me.username, toast); ink($("#list")); sheetButton([...new Set(qs.map((q) => q.u))], file);
     if (go && $("#q" + go)) $("#q" + go).scrollIntoView();
   }).catch((e) => { if ($("#none") && location.hash === here) $("#none").textContent = e.message; });
 }
@@ -263,20 +265,21 @@ const creds = (a) => `<table class="cred"><tr><th>Name</th><th>Username</th><th>
 const bindCopy = (a) => { $("#copy").onclick = async (e) => { try { await navigator.clipboard.writeText(a.map((x) => `${x.name}\nWebsite: ${location.origin + location.pathname}\nUsername: ${x.username}\nPassword: ${x.password}`).join("\n\n")); e.target.textContent = "Copied"; } catch { toast("Copying was blocked. Please select the list and copy it."); } }; };
 async function studentsPage() {
   document.title = "Students | Peter²";
-  page(`<section class="hero"><div class="w"><h1>Students</h1><p>Add your students here. Each one gets a username and a password, and the account works only on the first device they sign in on.</p></div></section><main class="w"><div id="made"></div><form class="box" id="add"><h2>Add students</h2><label class="f">Names, one student on each line<textarea name="names" required placeholder="Sara Ahmed&#10;Omar Hany"></textarea></label>${unitPick([]).replace("this student", "these students")}<p class="err" role="alert"></p><button class="btn" type="submit">Create usernames and passwords</button></form><div class="box"><h2 id="ch">Your students</h2><div id="stu"><p class="msg">Loading…</p></div></div></main>`);
+  page(`<section class="hero"><div class="w"><h1>Students</h1><p>Add your students here. Each one gets a username and a password, and the account works only on the first device they sign in on.</p></div></section><main class="w"><div id="made"></div><form class="box" id="add"><h2>Add students</h2><label class="f">Names, one student on each line<textarea name="names" required placeholder="Sara Ahmed&#10;Omar Hany"></textarea></label>${unitPick([]).replace("this student", "these students")}<label class="f gi">Group, if you want one<input name="group" list="gl" maxlength="40" placeholder="Sunday class" autocomplete="off"></label><datalist id="gl"></datalist><p class="err" role="alert"></p><button class="btn" type="submit">Create usernames and passwords</button></form><div id="grp"></div><div class="box"><div class="lh"><h2 id="ch">Your students</h2><label class="f gf" id="gf" hidden>Show<select id="gs"></select></label></div><div id="stu"><p class="msg">Loading…</p></div></div></main>`);
   let list = [];
-  const load = async () => { list = (await api("students")).students; draw(); };
+  const load = async () => { list = (await api("students")).students; if (!$("#stu")) return; const gs = groupBox(list, load), was = $("#gs").value; $("#gl").innerHTML = gs.map((g) => `<option value="${esc(g)}">`).join(""); $("#gf").hidden = !gs.length; $("#gs").innerHTML = `<option value="">Everyone</option>${gs.map((g) => `<option${g === was ? " selected" : ""}>${esc(g)}</option>`).join("")}`; $("#gs").onchange = draw; draw(); };
   const draw = () => {
     if (!$("#stu")) return;
     $("#ch").textContent = list.length ? `Your students (${list.length})` : "Your students";
-    $("#stu").innerHTML = list.map((s) => `<div class="stu${s.active ? "" : " off"}" data-u="${esc(s.username)}"><div><strong>${esc(s.name)}</strong><span class="mono">${esc(s.username)}</span></div><div><span>${s.active ? (s.seen ? "Last seen " + new Date(s.seen).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "Has not signed in yet") : "Paused"}<br>${s.units.length ? "Done: " + s.units.map((u) => `${u} ${s.done[u] || 0}/${D.units.find((x) => x.id === u).topics.reduce((a, t) => a + t.qs.length, 0)}`).join(", ") : "No units open"}<br>${examLine(s)}</span></div><div class="do"><a class="btn" href="#/progress/${encodeURIComponent(s.username)}">Progress</a><a class="btn q" href="#/log/${encodeURIComponent(s.username)}">Answers</a><button class="btn q" data-d="edit">Edit</button><button class="btn q" data-d="pw">New password</button>${s.device ? `<button class="btn q" data-d="device">Reset device</button>` : ""}<button class="btn q" data-d="pause">${s.active ? "Pause" : "Resume"}</button></div></div>`).join("") || `<p class="msg">No students yet.</p>`;
+    const g = $("#gs").value;
+    $("#stu").innerHTML = list.filter((s) => !g || s.groups.includes(g)).map((s) => `<div class="stu${s.active ? "" : " off"}" data-u="${esc(s.username)}"><div><strong>${esc(s.name)}</strong><span class="mono">${esc(s.username)}</span></div><div><span>${s.active ? (s.seen ? "Last seen " + new Date(s.seen).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "Has not signed in yet") : "Paused"}<br>${s.units.length ? "Done: " + s.units.map((u) => `${u} ${s.done[u] || 0}/${D.units.find((x) => x.id === u).topics.reduce((a, t) => a + t.qs.length, 0)}`).join(", ") : "No units open"}<br>${examLine(s)}${s.groups.length ? `<br>Group: ${esc(s.groups.join(", "))}` : ""}</span></div><div class="do"><a class="btn" href="#/progress/${encodeURIComponent(s.username)}">Progress</a><a class="btn q" href="#/log/${encodeURIComponent(s.username)}">Answers</a><button class="btn q" data-d="edit">Edit</button><button class="btn q" data-d="pw">New password</button>${s.device ? `<button class="btn q" data-d="device">Reset device</button>` : ""}<button class="btn q" data-d="pause">${s.active ? "Pause" : "Resume"}</button></div></div>`).join("") || `<p class="msg">No students yet.</p>`;
   };
   const show = (title, a) => { $("#made").innerHTML = `<div class="box" role="status"><h2>${title}</h2><p>Copy this now and give it to your students.</p>${creds(a)}</div>`; bindCopy(a); $("#made").scrollIntoView({ block: "center" }); };
   onSubmit($("#add"), async (d, f) => {
     const names = d.names.split("\n").map((x) => x.trim()).filter(Boolean);
     if (!names.length) throw new Error("Please write at least one name.");
     if (names.length > 60) throw new Error("Please add at most 60 students at a time.");
-    const us = ticked(f), exams = sat(f), taken = new Set([me.username, ...list.map((s) => s.username)]), a = names.map((name) => ({ name, username: newUser(name, taken), password: newPw(), units: us, exams }));
+    const us = ticked(f), exams = sat(f), taken = new Set([me.username, ...list.map((s) => s.username)]), a = names.map((name) => ({ name, username: newUser(name, taken), password: newPw(), units: us, exams, group: d.group }));
     const { added } = await api("students", { list: a }); added.forEach((x, i) => (a[i].username = x.username)); f.reset(); show(a.length === 1 ? "Student added" : `${a.length} students added`, a); await load();
   });
   $("#stu").onclick = async (e) => {
@@ -389,7 +392,7 @@ async function openAnswer(b, q) {
 
 /* assignments */
 const keepTray = () => { try { localStorage.setItem("qb_tray", JSON.stringify(tray)); } catch {} showTray(); };
-function showTray() { $("#tray")?.remove(); if (me?.role !== "teacher" || !tray.length || !$("#list")) return; app.insertAdjacentHTML("beforeend", `<div id="tray" role="status"><b>${n(tray.length, "question")} added</b><button class="btn q">Clear</button><a class="btn" href="#/assignments/new">Create assignment</a></div>`); $("#tray button").onclick = () => { tray = []; keepTray(); $$("[data-a=saved]").forEach((b) => { b.setAttribute("aria-pressed", false); b.lastChild.textContent = "Add to assignment"; }); }; }
+function showTray() { $("#tray")?.remove(); if (me?.role !== "teacher" || !tray.length || !$("#list,#cl")) return; app.insertAdjacentHTML("beforeend", `<div id="tray" role="status"><b>${n(tray.length, "question")} added</b><button class="btn q">Clear</button><a class="btn" href="#/assignments/new">Create assignment</a><a class="btn" href="#/worksheet">Make worksheet</a></div>`); $("#tray button").onclick = () => { tray = []; keepTray(); $$("#cl [data-q]").forEach((b) => { b.setAttribute("aria-pressed", false); b.textContent = "Add"; }); $$("[data-a=saved]").forEach((b) => { b.setAttribute("aria-pressed", false); b.lastChild.textContent = "Add to assignment"; }); }; }
 const fail = (sel) => (e) => { if ($(sel)) $(sel).innerHTML = `<p class="msg">${esc(e.message)}</p>`; };
 const gone = (h) => location.hash !== h;
 async function assignList() {
@@ -398,6 +401,26 @@ async function assignList() {
   try { const { assignments: a } = await api("assignments"); if (gone(h)) return;
     $("#al").innerHTML = a.length ? `<div class="asl">${a.map((x) => `<a class="as" href="#/a/${x.id}"><strong>${esc(x.title)}</strong><span>Due ${day(x.due)}</span><span>${n(x.qs.length, "question")}</span><span class="p">${bar(x.finished, x.to.length)}${x.finished} of ${n(x.to.length, "student")} finished</span></a>`).join("")}</div>` : `<p class="msg">No assignments yet.</p>`;
   } catch (e) { fail("#al")(e); }
+}
+// choosing questions, for an assignment or a worksheet: get and set hold the list of question ids
+const PICK = `<h2 id="qh"></h2><div id="ql"></div><fieldset class="quick"><legend>Add questions from a topic</legend><div class="row"><label class="f">Unit<select id="au"></select></label><label class="f">Topic<select id="at"></select></label><label class="f">Difficulty<select id="ad"><option value="">Any</option>${LV.map((x, i) => `<option value="${i}">${x}</option>`).join("")}</select></label><label class="f">How many<input id="an" type="number" min="1" max="50" value="5"></label><button class="btn q" type="button" id="ab">Add</button></div></fieldset><p class="note">These are picked at random. To choose each question yourself, open its topic and press Add to assignment.</p>`;
+function picker(get, set) {
+  $("#au").innerHTML = D.units.map((u) => `<option>${u.id}</option>`).join("");
+  const topics = () => { $("#at").innerHTML = D.units.find((u) => u.id === $("#au").value).topics.map((t) => `<option value="${t.n}">${t.n}. ${esc(t.name)}</option>`).join(""); };
+  const show = () => { const qs = get();
+    $("#qh").textContent = `Questions (${qs.length})`;
+    $("#ql").innerHTML = qs.length ? `<ol class="pick">${qs.map((x) => { const q = Q[x]; return `<li><a href="${href(q)}" target="_blank" rel="noopener">${q.u.id}, ${esc(q.t.name)}, question ${q.n}</a><span>${esc(q.s)}</span><span class="lv lv${level(q)}">${LV[level(q)]}</span><span>${n(q.m, "mark")}</span><button type="button" class="btn q" data-r="${esc(x)}" aria-label="Remove question ${q.n}, ${esc(q.t.name)}">Remove</button></li>`; }).join("")}</ol>` : `<p class="note">No questions yet.</p>`;
+  };
+  const put = (a) => { set(a); show(); };
+  $("#au").onchange = topics; topics(); show();
+  $("#ql").onclick = (e) => { const b = e.target.closest("[data-r]"); if (b) put(get().filter((x) => x !== b.dataset.r)); };
+  $("#ab").onclick = () => {
+    const t = D.units.find((u) => u.id === $("#au").value).topics.find((x) => x.n === +$("#at").value), l = $("#ad").value, free = t.qs.filter((q) => !get().includes(q.id) && (l === "" || level(q) === +l)), want = Math.max(1, +$("#an").value || 1);
+    if (!free.length) return toast("There are no more questions like that in this topic.");
+    const got = new Set(); while (got.size < Math.min(want, free.length)) got.add(free[Math.floor(Math.random() * free.length)]);
+    put([...get(), ...[...got].sort((a, b) => a.n - b.n).map((q) => q.id)].slice(0, 100));
+    if (free.length < want) toast(`Only ${n(free.length, "question")} left like that, so ${free.length === 1 ? "it was" : "they were"} added.`);
+  };
 }
 async function assignForm(id) {
   document.title = "Assignment | Peter²"; const h = location.hash;
@@ -408,28 +431,18 @@ async function assignForm(id) {
   qs = (old ? old.qs : tray).filter((x) => Q[x]); to = new Set(old ? old.to : []);
   const wk = new Date(Date.now() + 7 * 864e5), due = old?.due || new Date(wk - wk.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
   $("#am").innerHTML = `<form id="af"><div class="box two"><label class="f">Title<input name="title" required maxlength="100" value="${esc(old?.title || "")}" placeholder="Homework 1"></label><label class="f">Due date<input name="due" type="date" required value="${due}"></label></div>
-<div class="box"><h2 id="qh"></h2><div id="ql"></div><fieldset class="quick"><legend>Add questions from a topic</legend><div class="row"><label class="f">Unit<select id="au">${D.units.map((u) => `<option>${u.id}</option>`).join("")}</select></label><label class="f">Topic<select id="at"></select></label><label class="f">Difficulty<select id="ad"><option value="">Any</option>${LV.map((x, i) => `<option value="${i}">${x}</option>`).join("")}</select></label><label class="f">How many<input id="an" type="number" min="1" max="50" value="5"></label><button class="btn q" type="button" id="ab">Add</button></div></fieldset><p class="note">These are picked at random. To choose each question yourself, open its topic and press Add to assignment.</p></div>
+<div class="box">${PICK}</div>
 <div class="box"><h2>Students</h2><div id="sl"></div></div><p class="err" role="alert"></p><div class="row"><button class="btn" type="submit">${id ? "Save changes" : "Give this assignment"}</button>${id ? `<button class="btn x" type="button" id="ax">Delete assignment</button>` : ""}</div></form>`;
-  const topics = () => { $("#at").innerHTML = D.units.find((u) => u.id === $("#au").value).topics.map((t) => `<option value="${t.n}">${t.n}. ${esc(t.name)}</option>`).join(""); };
   const draw = () => {
     if (!id) { tray = qs; keepTray(); }
-    $("#qh").textContent = `Questions (${qs.length})`;
-    $("#ql").innerHTML = qs.length ? `<ol class="pick">${qs.map((x) => { const q = Q[x]; return `<li><a href="${href(q)}" target="_blank" rel="noopener">${q.u.id}, ${esc(q.t.name)}, question ${q.n}</a><span>${esc(q.s)}</span><span class="lv lv${level(q)}">${LV[level(q)]}</span><span>${n(q.m, "mark")}</span><button type="button" class="btn q" data-r="${esc(x)}" aria-label="Remove question ${q.n}, ${esc(q.t.name)}">Remove</button></li>`; }).join("")}</ol>` : `<p class="note">No questions yet.</p>`;
     const need = [...new Set(qs.map((x) => Q[x].u.id))], can = (s) => need.every((u) => s.units.includes(u));
     list.forEach((s) => can(s) || to.delete(s.username));
     const ok = list.filter(can);
-    $("#sl").innerHTML = !list.length ? `<p class="note">Add your students first, on the <a href="#/students">Students</a> page.</p>` : !ok.length ? `<p class="note">No student takes all of these units: ${need.join(", ")}.</p>` : [...new Set(ok.map((s) => s.units.join(", ")))].map((v) => { const g = ok.filter((s) => s.units.join(", ") === v); return g.length ? `<fieldset><legend><b>${v}</b></legend><div class="ck"><label><input type="checkbox" data-all="${v}"${g.every((s) => to.has(s.username)) ? " checked" : ""}>Everyone</label>${g.map((s) => `<label><input type="checkbox" data-s="${esc(s.username)}"${to.has(s.username) ? " checked" : ""}>${esc(s.name)}</label>`).join("")}</div></fieldset>` : ""; }).join("");
+    const gs = [...new Set(list.flatMap((s) => s.groups))].sort(), inG = (g) => ok.filter((s) => s.groups.includes(g));
+    $("#sl").innerHTML = !list.length ? `<p class="note">Add your students first, on the <a href="#/students">Students</a> page.</p>` : !ok.length ? `<p class="note">No student takes all of these units: ${need.join(", ")}.</p>` : (gs.some((g) => inG(g).length) ? `<fieldset><legend><b>Groups</b></legend><div class="ck">${gs.filter((g) => inG(g).length).map((g) => { const a = inG(g), all = list.filter((s) => s.groups.includes(g)).length; return `<label><input type="checkbox" data-g="${esc(g)}"${a.every((s) => to.has(s.username)) ? " checked" : ""}>${esc(g)} <small>(${a.length === all ? n(all, "student") : `${a.length} of ${all} take ${need.length > 1 ? "these units" : "this unit"}`})</small></label>`; }).join("")}</div></fieldset>` : "") + [...new Set(ok.map((s) => s.units.join(", ")))].map((v) => { const g = ok.filter((s) => s.units.join(", ") === v); return g.length ? `<fieldset><legend><b>${v}</b></legend><div class="ck"><label><input type="checkbox" data-all="${v}"${g.every((s) => to.has(s.username)) ? " checked" : ""}>Everyone</label>${g.map((s) => `<label><input type="checkbox" data-s="${esc(s.username)}"${to.has(s.username) ? " checked" : ""}>${esc(s.name)}</label>`).join("")}</div></fieldset>` : ""; }).join("");
   };
-  $("#au").onchange = topics; topics(); draw();
-  $("#ql").onclick = (e) => { const b = e.target.closest("[data-r]"); if (b) { qs = qs.filter((x) => x !== b.dataset.r); draw(); } };
-  $("#sl").onchange = (e) => { const c = e.target; if (c.dataset.all) list.filter((s) => s.units.join(", ") === c.dataset.all).forEach((s) => (c.checked ? to.add(s.username) : to.delete(s.username))); else c.checked ? to.add(c.dataset.s) : to.delete(c.dataset.s); draw(); };
-  $("#ab").onclick = () => {
-    const t = D.units.find((u) => u.id === $("#au").value).topics.find((x) => x.n === +$("#at").value), l = $("#ad").value, free = t.qs.filter((q) => !qs.includes(q.id) && (l === "" || level(q) === +l)), want = Math.max(1, +$("#an").value || 1);
-    if (!free.length) return toast("There are no more questions like that in this topic.");
-    const got = new Set(); while (got.size < Math.min(want, free.length)) got.add(free[Math.floor(Math.random() * free.length)]);
-    qs = [...qs, ...[...got].sort((a, b) => a.n - b.n).map((q) => q.id)].slice(0, 100); draw();
-    if (free.length < want) toast(`Only ${n(free.length, "question")} left like that, so ${free.length === 1 ? "it was" : "they were"} added.`);
-  };
+  picker(() => qs, (x) => { qs = x; draw(); }); draw();
+  $("#sl").onchange = (e) => { const c = e.target; if (c.dataset.g) list.filter((s) => s.groups.includes(c.dataset.g)).forEach((s) => (c.checked ? to.add(s.username) : to.delete(s.username))); else if (c.dataset.all) list.filter((s) => s.units.join(", ") === c.dataset.all).forEach((s) => (c.checked ? to.add(s.username) : to.delete(s.username))); else c.checked ? to.add(c.dataset.s) : to.delete(c.dataset.s); draw(); };
   onSubmit($("#af"), async (d) => { const { assignment: a } = await api("assignments" + (id ? "/" + id : ""), { title: d.title, due: d.due, qs, to: [...to] }); if (!id) { tray = []; keepTray(); } location.hash = "#/a/" + a.id; });
   if (id) $("#ax").onclick = async (e) => { const x = e.target; if (!x.dataset.sure) { x.dataset.sure = 1; x.textContent = "Delete for good?"; return; } try { await api("assignments/" + id, {}, "DELETE"); location.hash = "#/assignments"; } catch (y) { toast(y.message); } };
 }
@@ -514,8 +527,13 @@ const streakText = (s) => s.n ? (s.today ? "Well done, you practised today." : "
 const streakChip = (s) => `<a class="chip stk${s.n ? "" : " off"}" href="#/progress">${medal("fire")}<div><strong>${n(s.n, "day")}</strong><span>streak</span></div><div class="wk" aria-hidden="true">${s.week.map((d) => `<i class="${d.on ? "on" : ""}">${new Date(d.d + "T12:00:00").toLocaleDateString("en-GB", { weekday: "narrow" })}</i>`).join("")}</div><span class="tx">${streakText(s)}</span></a>`;
 const examChips = (s) => coming(s.exams, s.units, today()).map((x) => `<div class="chip ex${x.days !== null && x.days <= 14 ? " soon" : ""}"><b>${x.u}</b><div><strong>${x.days === null ? x.label : x.days === 0 ? "Today" : n(x.days, "day")}</strong><span>${x.days === null ? "Exam date not published yet" : `${x.days ? "until the exam" : "Good luck!"}`}</span></div>${x.date ? `<span class="tx">${day(x.date)}, ${x.part}</span>` : ""}</div>`).join("");
 const examLine = (s) => { const a = s.units.filter((u) => sessions(u)[s.exams[u]]).map((u) => `${u} ${sessions(u)[s.exams[u]][0]}`), k = s.units.length - a.length; return a.length ? `Exams: ${a.join(", ")}${k ? `, ${k} not chosen` : ""}` : "No exam session chosen"; };
-const sub = (name, on) => `<nav class="seg pu" aria-label="Show">${[["progress", "Progress"], ...(name === null ? [["mistakes", "Mistakes"]] : []), ["log", "Answers"]].map(([k, t]) => `<a href="#/${k}${name === null ? "" : "/" + encodeURIComponent(name)}"${k === on ? ' aria-current="page"' : ""}>${t}</a>`).join("")}</nav>`;
-const small = (k, t, d) => `<a class="sm" href="#/${k}"><svg viewBox="0 0 48 48" aria-hidden="true">${k === "mistakes" ? '<path d="M37 24a13 13 0 1 1-4-9.400" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M36 6v11H25z" fill="currentColor"/>' : '<path d="M8 40V27h8v13zM20 40V17h8v23zM32 40V8h8v32z" fill="currentColor"/>'}</svg><strong>${t}${k === "mistakes" ? ' <b id="mk0" hidden></b>' : ""}</strong><span>${d}</span></a>`;
+const sub = (name, on) => `<nav class="seg pu" aria-label="Show">${[["progress", "Progress"], ...(name === null ? [["revision", "Revision"], ["mistakes", "Mistakes"]] : []), ["log", "Answers"]].map(([k, t]) => `<a href="#/${k}${name === null ? "" : "/" + encodeURIComponent(name)}"${k === on ? ' aria-current="page"' : ""}>${t}</a>`).join("")}</nav>`;
+const SM = {
+  revision: '<rect x="6" y="9" width="36" height="33" rx="6" fill="none" stroke="currentColor" stroke-width="5"/><path d="M6 19h36M15 4v9M33 4v9" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="m17 31 5 5 9-10" fill="none" stroke="currentColor" stroke-width="4.500" stroke-linecap="round" stroke-linejoin="round"/>',
+  class: '<circle cx="17" cy="16" r="8" fill="currentColor"/><path d="M3 41c0-10 6-15 14-15s14 5 14 15z" fill="currentColor"/><path d="M31 9a8 8 0 0 1 0 14M35 28c6 2 10 6 10 13" fill="none" stroke="currentColor" stroke-width="4.500" stroke-linecap="round"/>',
+  worksheet: '<path d="M13 16V5h22v11M13 35H8a3 3 0 0 1-3-3V19a3 3 0 0 1 3-3h32a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3h-5" fill="none" stroke="currentColor" stroke-width="4.500" stroke-linejoin="round"/><path d="M13 27h22v16H13z" fill="currentColor"/>',
+};
+const small = (k, t, d) => `<a class="sm" href="#/${k}"><svg viewBox="0 0 48 48" aria-hidden="true">${SM[k] || (k === "mistakes" ? '<path d="M37 24a13 13 0 1 1-4-9.400" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M36 6v11H25z" fill="currentColor"/>' : '<path d="M8 40V27h8v13zM20 40V17h8v23zM32 40V8h8v32z" fill="currentColor"/>')}</svg><strong>${t}${k === "mistakes" ? ' <b id="mk0" hidden></b>' : k === "revision" ? ' <b id="rv0" hidden></b>' : ""}</strong><span>${d}</span></a>`;
 async function mistakesPage() {
   document.title = "My mistakes | Peter²"; const h = location.hash;
   page(`<section class="hero"><div class="w"><h1>My mistakes</h1><p>Try the questions you got wrong again. A question leaves this list when all its answers are right.</p>${sub(null, "mistakes")}</div></section><main class="w" id="mm"><p class="msg">Loading…</p></main>`);
@@ -523,6 +541,20 @@ async function mistakesPage() {
     const a = wrongOnes(await myLog(true)); if (gone(h)) return; const by = new Map(); for (const x of a) by.set(x.q.t, (by.get(x.q.t) || 0) + 1);
     $("#mm").innerHTML = a.length ? `<p class="act"><a class="btn" href="#/mistakes/all">Practise ${a.length > 20 ? "the latest 20" : a.length > 1 ? `all ${a.length}` : "it now"}</a></p><ol class="topics mt">${topicsOf(me.units).map((t) => ({ t, k: by.get(Q[t.qs[0].id].t) })).filter((x) => x.k).map(({ t, k }) => `<li><a href="#/mistakes/${t.u}/${t.n}"><b>${t.u}</b><strong>${esc(t.name)}</strong><span>${n(k, "question")} to fix</span></a></li>`).join("")}</ol>` : `<p class="msg">${past.length ? "You have no mistakes to fix. Well done!" : "Nothing here yet. Questions you get wrong will appear here."}</p>`;
   } catch (e) { fail("#mm")(e); }
+}
+// smart revision: due is the day a question comes back (see stats.js)
+const toRevise = (log) => tried(log).filter((x) => me.units.includes(x.q.u.id)).map((x) => ({ q: x.q, ...revision(x.log, x.q.p.map((_, j) => j).filter((j) => x.q.k?.[j])) })).filter((x) => x.due).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.lv - b.lv));
+const inDays = (d) => { const k = Math.round((new Date(d + "T12:00:00") - new Date(today() + "T12:00:00")) / 864e5); return k === 1 ? "Tomorrow" : `In ${k} days`; };
+async function revisionPage(go) {
+  document.title = "Smart revision | Peter²"; const h = location.hash;
+  page(`<section class="hero"><div class="w"><h1>Smart revision</h1><p>Questions you got wrong come back after 2 days. Each time you get one right, it waits longer: 5 days, then 12. After that you have learned it.</p>${sub(null, "revision")}</div></section><main class="w" id="rv"><p class="msg">Loading…</p></main>`);
+  try {
+    const a = toRevise(await myLog(!go)); if (gone(h)) return; const now = a.filter((x) => x.due <= today()), set = now.slice(0, 10), next = new Map(); for (const x of a) if (x.due > today()) next.set(x.due, (next.get(x.due) || 0) + 1);
+    if (go && set.length) { const qs = set.map((x) => x.q); for (const q of qs) { S.answers[q.id] = q.p.map(() => ""); S.res[q.id] = []; } // every answer starts empty; the log keeps the old ones
+      return questions(qs, `<section class="hero"><div class="w">${crumb([["Smart revision", "#/revision"], ["Today"]])}<h1>Today's revision <small>${n(qs.length, "question")}</small></h1><p>Answer every part without looking back. All the boxes start empty.</p></div></section>`, `<div class="next"><span></span><a class="btn" href="#/revision">Finish</a></div>`, null, true); }
+    if (go) return void (location.hash = "#/revision");
+    $("#rv").innerHTML = `<div class="box rvn">${now.length ? `<strong>${now.length}</strong><div><h2>${now.length === 1 ? "question is" : "questions are"} ready today</h2><p class="note">${now.length > 10 ? "Do 10 now. The rest will wait for you." : "This is the best time to try them again."}</p></div><a class="btn" href="#/revision/go">Start</a>` : `<div><h2>Nothing to revise today</h2><p class="note">${a.length ? "Come back on the days below." : past.length ? "You have no mistakes waiting. Keep practising!" : "Questions you get wrong will come back here after 2 days."}</p></div>`}</div>${next.size ? `<h2>Coming back</h2><ol class="topics rvl">${[...next].slice(0, 14).map(([d, k]) => `<li><div><strong>${day(d)}</strong><span>${inDays(d)}</span><span>${n(k, "question")}</span></div></li>`).join("")}</ol>` : ""}`;
+  } catch (e) { fail("#rv")(e); }
 }
 async function mistakesDo(u, t) {
   const h = location.hash; page(`<p class="msg" id="aw">Loading…</p>`);
@@ -539,7 +571,7 @@ const PARTS = [["yes", "Right first time"], ["later", "Right after a mistake"], 
 const grade = (c) => { const k = c.yes + c.later + c.no, s = k ? (c.yes + c.later / 2) / k : 0; return !k ? ["few", "Not started", 9] : k < 3 ? ["few", "Try more questions", 9] : s >= 0.75 ? ["st", "Strong", s] : s >= 0.5 ? ["mi", "Getting there", s] : ["we", "Weak", s]; };
 async function progressPage(name) {
   const h = location.hash, own = name === null; document.title = "Progress | Peter²";
-  page(`<section class="hero"><div class="w">${own ? "" : crumb([["Students", "#/students"], ["Progress"]])}<h1 id="ln">${own ? "My progress" : "Progress"}</h1><p>Strong and weak topics, exam dates, streak and badges.</p>${sub(name, "progress")}</div></section><main class="w" id="pm"><p class="msg">Loading…</p></main>`);
+  page(`<section class="hero"><div class="w">${own ? "" : crumb([["Students", "#/students"], ["Progress"]])}<h1 id="ln">${own ? "My progress" : "Progress"}</h1><p>Strong and weak topics, exam dates, streak and badges.</p>${sub(name, "progress")}${own ? "" : `<a class="btn rp0" href="#/report/${encodeURIComponent(name)}">Parent report</a>`}</div></section><main class="w" id="pm"><p class="msg">Loading…</p></main>`);
   try {
     let s = me, log, done = S.done; if (own) log = await myLog(true); else { const r = await api(`students/${encodeURIComponent(name)}/log`); s = r.student; log = r.log; done = r.done; }
     if (gone(h)) return; if (!own) $("#ln").textContent = s.name;
@@ -587,16 +619,16 @@ async function paperPage(u, x, k) {
     };
     // pages far from the screen are cleared again, so a long paper does not fill a phone's memory
     const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) draw(e.target); else if (e.target.firstChild) { e.target.replaceChildren(); delete e.target.dataset.on; } }), { rootMargin: "1500px 0px" });
-    $$(".pp", box).forEach((el) => io.observe(el)); drawButton(peek ? null : me.username, toast); box.oncontextmenu = (e) => e.preventDefault(); // papers are for reading here, so no "save image" menu
+    $$(".pp", box).forEach((el) => io.observe(el)); drawButton(peek ? null : me.username, toast); sheetButton([u], file); box.oncontextmenu = (e) => e.preventDefault(); // papers are for reading here, so no "save image" menu
   } catch (e) { if (location.hash === h) $("#pg").innerHTML = `<p class="msg">${esc(e.status ? e.message : "This paper did not open. Please refresh the page and try again.")}</p>`; if (!e.status) console.error(e); }
 }
 
 async function route() {
-  endDraw();
+  endDraw(); endSheet();
   if (pdf) { pdf.destroy(); pdf = null; }
   window.mathVirtualKeyboard?.hide();
   urls.splice(0).forEach(URL.revokeObjectURL);
-  if (!me) { peek = null; D = null; return loginPage(); }
+  if (!me) { peek = null; D = null; forgetSheets(); return loginPage(); }
   if (D && Date.now() - loaded > 18e5) D = null; // a page left open picks up new answers
   if (!D) {
     app.innerHTML = `<p id="msg">Loading…</p>`;
@@ -618,9 +650,13 @@ let d; try { d = await loadQuestions(); } catch (e) { app.innerHTML = `<p id="ms
   if (a === "log") return logPage(me.role === "teacher" ? decodeURIComponent(b || "") : null);
   if (a === "progress") return progressPage(me.role === "teacher" ? decodeURIComponent(b || "") : null);
   if (a === "mistakes" && me.role !== "teacher") return b ? mistakesDo(b, c) : mistakesPage();
+  if (a === "revision" && me.role !== "teacher") return revisionPage(b === "go");
+  if (me.role === "teacher") { const x = decodeURIComponent(b || ""); if (a === "class") return classPage(x); if (a === "report" && x) return reportPage(x); if (a === "worksheet") return worksheetPage(); }
   if (a === "account") return accountPage();
   homePage();
 }
+export { $, $$, esc, n, page, api, crumb, bar, toast, level, LV, day, today, late, href, fail, gone, tried, topicsOf, grade, PARTS, onSubmit, pictures, outcome, picker, PICK, ic, Q, D, S, me, tray, photo };
+export const setTray = (a) => { tray = a; keepTray(); };
 addEventListener("hashchange", () => { flush(); route(); });
 document.addEventListener("click", (e) => { const g = $(".go"); if (g && !e.target.closest(".go")) g.open = false; });
 if (/^#\/setup\//.test(location.hash)) route(); else api("me").then((j) => { if (j.user) take(j); route(); }).catch((e) => { app.innerHTML = `<p id="msg">${esc(e.message)}</p>`; });
