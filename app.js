@@ -254,8 +254,8 @@ function questions(qs, hero, foot, go, mixed) {
 }
 
 /* teacher: students */
-const ABC = "abcdefghjkmnpqrstuvwxyz23456789";
-const newPw = () => { const r = crypto.getRandomValues(new Uint32Array(10)); return [...r].map((x) => ABC[x % ABC.length]).join(""); };
+// first name with a capital, @ and random numbers, such as Nancy@4827: at least 4 numbers, and at least 8 characters in all
+const newPw = (name) => { const w = (slug(name)[0] || "student").slice(0, 12), k = Math.max(4, 7 - w.length); return w[0].toUpperCase() + w.slice(1) + "@" + [...crypto.getRandomValues(new Uint32Array(k))].map((x) => x % 10).join(""); };
 const slug = (s) => s.normalize("NFD").replace(/[^A-Za-z0-9 ]/g, "").trim().toLowerCase().split(/\s+/).filter(Boolean);
 function newUser(name, taken) { const p = slug(name); let base = ((p[0] || "student") + (p.length > 1 ? "." + p.at(-1) : "")).slice(0, 24), u = base.length < 3 ? base + "001" : base, k = 2; while (taken.has(u)) u = base + k++; taken.add(u); return u; }
 const unitPick = (on, ex = {}) => `<fieldset class="up"><legend>Units this student can open, in the question bank and in Past papers</legend>${UN.map(([g, us]) => `<div class="ck"><b>${g}</b>${us.map((u) => `<label><input type="checkbox" name="unit" value="${u}"${on.includes(u) ? " checked" : ""}><span>${u}</span></label>`).join("")}</div>`).join("")}</fieldset><fieldset class="xs"><legend>Exam session, for the countdown</legend><div class="row">${UN.flatMap(([, us]) => us).map((u) => `<label class="f" data-x="${u}">${u} exam<select name="x${u}"><option value="">Not chosen yet</option>${openSessions(u, today(), ex[u]).map(([k, [t]]) => `<option value="${k}"${ex[u] === k ? " selected" : ""}>${t}</option>`).join("")}</select></label>`).join("")}</div></fieldset>`;
@@ -279,14 +279,14 @@ async function studentsPage() {
     const names = d.names.split("\n").map((x) => x.trim()).filter(Boolean);
     if (!names.length) throw new Error("Please write at least one name.");
     if (names.length > 60) throw new Error("Please add at most 60 students at a time.");
-    const us = ticked(f), exams = sat(f), taken = new Set([me.username, ...list.map((s) => s.username)]), a = names.map((name) => ({ name, username: newUser(name, taken), password: newPw(), units: us, exams, group: d.group }));
+    const us = ticked(f), exams = sat(f), taken = new Set([me.username, ...list.map((s) => s.username)]), a = names.map((name) => ({ name, username: newUser(name, taken), password: newPw(name), units: us, exams, group: d.group }));
     const { added } = await api("students", { list: a }); added.forEach((x, i) => (a[i].username = x.username)); f.reset(); show(a.length === 1 ? "Student added" : `${a.length} students added`, a); await load();
   });
   $("#stu").onclick = async (e) => {
     const b = e.target.closest("[data-d]"); if (!b) return;
     const row = b.closest(".stu"), s = list.find((x) => x.username === row.dataset.u), url = "students/" + encodeURIComponent(s.username);
     try {
-      if (b.dataset.d === "pw") { const password = newPw(); b.disabled = true; await api(url, { password }); show("New password", [{ ...s, password }]); }
+      if (b.dataset.d === "pw") { const password = newPw(s.name); b.disabled = true; await api(url, { password }); show("New password", [{ ...s, password }]); }
       if (b.dataset.d === "device") {
         if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Let them use a new device?"; return; }
         b.disabled = true; await api(url, { device: "reset" }); await load(); toast(`${s.name} can now sign in on a new device. The old one stops working.`); return;
