@@ -11,7 +11,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeA
 const n = (x, one, many = one + "s") => `${x} ${x === 1 ? one : many}`;
 const ic = (p) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 const I = { save: ic('<path d="M6 3h12v18l-6-5-6 5z"/>'), done: ic('<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'), q: ic('<path d="M5 3h10l4 4v14H5zM9 11h6M9 15h6"/>'), a: ic('<path d="m4 7 2 2 3-4M4 16l2 2 3-4M13 7h7M13 16h7"/>') };
-const curve = (line, axis, grid) => `<svg viewBox="0 0 420 290" aria-hidden="true"><path d="M0 50H420M0 110H420M0 170H420M0 230H420M60 0V290M120 0V290M180 0V290M240 0V290M300 0V290M360 0V290" stroke="${grid}" fill="none"/><path d="M0 230H412M60 290V6" stroke="${axis}" stroke-width="2.5" fill="none"/><path d="M18 290C70 60 120 20 165 60S250 230 300 190 372 60 396 0" fill="none" stroke="${line}" stroke-width="6" stroke-linecap="round"/><path d="M62 43H222M210 201H362" stroke="${axis}" stroke-width="2.5" stroke-dasharray="8 7"/><circle cx="141" cy="43" r="8" fill="${axis}"/><circle cx="283" cy="201" r="8" fill="${axis}"/></svg>`;
+const curve = (line, axis, grid) => `<svg viewBox="0 0 420 290" aria-hidden="true"><path d="M0 50H420M0 110H420M0 170H420M0 230H420M60 0V290M120 0V290M180 0V290M240 0V290M300 0V290M360 0V290" stroke="${grid}" fill="none"/><path d="M0 230H412M60 290V6" stroke="${axis}" stroke-width="2.5" fill="none"/><path d="M18 290C70 60 120 20 165 60S250 230 300 190 372 60 396 0" fill="none" stroke="${line}" stroke-width="6" stroke-linecap="round" pathLength="1" class="cv"/><path class="ct" d="M62 43H222M210 201H362" stroke="${axis}" stroke-width="2.5" stroke-dasharray="8 7"/><circle class="cd" cx="141" cy="43" r="8" fill="${axis}"/><circle class="cd" cx="283" cy="201" r="8" fill="${axis}"/></svg>`;
 
 async function api(path, body, method = body ? "POST" : "GET", last = false) {
   try { return await call(path, body || {}, method, last); }
@@ -112,9 +112,9 @@ function installHelp() {
 
 const units = () => D.units.filter((u) => me.units.includes(u.id));
 const ICONS = {
-  bank: '<rect x="14" y="20" width="58" height="72" rx="8" fill="#fff" opacity=".35" transform="rotate(-9 43 56)"/><rect x="30" y="16" width="60" height="76" rx="8" fill="#fff"/><path d="M42 34h36M42 47h24" stroke="#9dbcf0" stroke-width="6" stroke-linecap="round"/><path d="M41 70l9 9 22-22" fill="none" stroke="#1b7a4b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>',
-  assignments: '<rect x="20" y="16" width="64" height="78" rx="9" fill="#fff"/><rect x="37" y="8" width="30" height="18" rx="6" fill="#ffc63d"/><path d="M47 43h25M47 59h25M47 75h16" stroke="#9dbcf0" stroke-width="6" stroke-linecap="round"/><path d="M31 43l3 3 6-7M31 59l3 3 6-7" fill="none" stroke="#1b7a4b" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="35" cy="75" r="4" fill="#9dbcf0"/>',
-  papers: '<path d="M10 30a8 8 0 0 1 8-8h22l10 11h34a8 8 0 0 1 8 8v44a8 8 0 0 1-8 8H18a8 8 0 0 1-8-8z" fill="#fff" opacity=".35"/><rect x="26" y="12" width="50" height="62" rx="6" fill="#fff"/><path d="M37 27h28M37 39h28M37 51h16" stroke="#9dbcf0" stroke-width="6" stroke-linecap="round"/><path d="M10 58h82l-6 29a8 8 0 0 1-8 6H24a8 8 0 0 1-8-6z" fill="#d5e5fc"/>',
+  bank: '<rect x="14" y="20" width="58" height="72" rx="8" fill="#fff" opacity=".35" transform="rotate(-9 43 56)"/><rect x="30" y="16" width="60" height="76" rx="8" fill="#fff"/><path d="M42 34h36M42 47h24" stroke="#9dbcf0" stroke-width="6" stroke-linecap="round"/><path class="dr" pathLength="1" d="M41 70l9 9 22-22" fill="none" stroke="#1b7a4b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>',
+  assignments: '<rect x="20" y="16" width="64" height="78" rx="9" fill="#fff"/><rect x="37" y="8" width="30" height="18" rx="6" fill="#ffc63d"/><path d="M47 43h25M47 59h25M47 75h16" stroke="#9dbcf0" stroke-width="6" stroke-linecap="round"/><g fill="none" stroke="#1b7a4b" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><path class="dr" pathLength="1" d="M31 43l3 3 6-7"/><path class="dr" pathLength="1" d="M31 59l3 3 6-7"/></g><circle cx="35" cy="75" r="4" fill="#9dbcf0"/>',
+  papers: '<path d="M10 30a8 8 0 0 1 8-8h22l10 11h34a8 8 0 0 1 8 8v44a8 8 0 0 1-8 8H18a8 8 0 0 1-8-8z" fill="#fff" opacity=".35"/><g class="up2"><rect x="26" y="12" width="50" height="62" rx="6" fill="#fff"/><path d="M37 27h28M37 39h28M37 51h16" stroke="#9dbcf0" stroke-width="6" stroke-linecap="round"/></g><path d="M10 58h82l-6 29a8 8 0 0 1-8 6H24a8 8 0 0 1-8-6z" fill="#d5e5fc"/>',
 };
 function homePage() {
   document.title = "Peter²";
@@ -302,6 +302,19 @@ function fill(slot, latex) { // one box for each solution
 const SAY = { 0: ["no", "Wrong.", "Try again, or look at the mark scheme."], 1: ["yes", "Right!", ""], 2: ["half", "Almost.", "The value is right, but not in the form the question asks for."], 3: ["yes", "Right.", "You marked this yourself."], 4: ["no", "Wrong.", "You marked this yourself."] };
 const MARK = { yes: "✓", no: "✗", half: "!" };
 function feedback(slot, r, msg) { const f = $(".fb", slot); if (r == null) { f.className = "fb" + (msg ? " say" : ""); f.textContent = msg || ""; return; } const [c, head, rest] = r === 0 && /right so far/.test(msg) ? ["half", "Almost.", ""] : SAY[r]; f.className = "fb " + c; f.innerHTML = `<i aria-hidden="true">${MARK[c]}</i><span><strong>${head}</strong> ${esc(msg || rest)}</span>`; }
+// small paper pieces that fly out of a right answer; a finished question gets more of them
+const calm = matchMedia("(prefers-reduced-motion:reduce)");
+function confetti(el, count) {
+  if (calm.matches || !el.animate) return;
+  const r = el.getBoundingClientRect(), x = r.left + Math.min(r.width / 2, 160), y = Math.min(Math.max(r.top + 20, 60), innerHeight - 60), box = document.createElement("div");
+  box.className = "cf"; box.setAttribute("aria-hidden", "true"); document.body.append(box);
+  const all = Array.from({ length: count }, (_, i) => {
+    const p = document.createElement("i"), a = -Math.PI * (0.1 + 0.8 * Math.random()), f = 90 + Math.random() * (count > 40 ? 260 : 130), dx = Math.cos(a) * f, dy = Math.sin(a) * f, t = Math.random() * 720 - 360;
+    p.style.cssText = `left:${x}px;top:${y}px;background:${["#1549b0", "#ffc63d", "#1b7a4b", "#e5533d", "#7fa6ee"][i % 5]};${i % 3 ? "" : "border-radius:50%"}`; box.append(p);
+    return p.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${dx}px,${dy}px) rotate(${t}deg)`, opacity: 1, offset: 0.4, easing: "ease-in" }, { transform: `translate(${dx * 1.3}px,${dy + 300}px) rotate(${t * 2}deg)`, opacity: 0 }], { duration: 1300 + Math.random() * 700, easing: "cubic-bezier(.1,.8,.3,1)", fill: "both" }).finished;
+  });
+  Promise.allSettled(all).then(() => box.remove());
+}
 function checkPart(b, q, paint) {
   const slot = b.closest(".slot"), j = +slot.dataset.j, field = $("math-field", slot);
   if (field) { field.commit?.(); field.dispatchEvent(new Event("input")); }
@@ -310,10 +323,12 @@ function checkPart(b, q, paint) {
   if (!a) return feedback(slot, null, "Write your answer first.");
   else { try { out = check(key, a); } catch (e) { console.error(e); out = { r: null, msg: "We could not check that. Please compare it with the mark scheme." }; } }
   feedback(slot, out.r, out.msg); if (out.r == null) return;
+  const was = !!S.done[q.id]; const say = $(".fb", slot); void say.offsetWidth; say.classList.add("now"); // plays again on every press
   if (field && out.r === 1) field.blur(); // otherwise it stays open, ready for another try
   const res = (S.res[q.id] ||= []), same = res[j] === out.r; res[j] = out.r;
   if (!same) dirty.log.push({ i: q.id, p: j, a, r: out.r, t: Date.now(), n: rid() }); // pressing Check twice on the same answer counts once
   if (!S.done[q.id] && q.p.every((_, x) => !q.k?.[x] || [1, 3, 4].includes(res[x]))) mark("done", q.id, true);
+  if (out.r === 1 || out.r === 3) confetti(say, !was && S.done[q.id] ? 70 : 24);
   clearTimeout(flushTimer); flushTimer = setTimeout(flush, 700); paint();
 }
 async function showAnswer(b, latex) {
