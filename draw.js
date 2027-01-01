@@ -8,7 +8,7 @@ const IC = {
   rub: ic('<path d="m7.500 19-4-4a2 2 0 0 1 0-2.800L12 3.700a2 2 0 0 1 2.800 0l5 5a2 2 0 0 1 0 2.800L12.300 19zM8 8l8 8M7.500 19H21"/>'), undo: ic('<path d="M8 5 4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11H9"/>'),
   clear: ic('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>'), done: ic('<path d="m5 12.500 4.500 4.500L19 7.500"/>'),
 };
-let on = false, tool = "pen", color = COLORS[1][0], who = "", say = () => {}, notes = new Map(), past = [], last = null, cur = null, pen = false, warned = false;
+let on = false, tool = "pen", color = COLORS[1][0], who = "", say = () => {}, notes = new Map(), past = [], last = null, cur = null, pen = 0, warned = false;
 const fingers = new Map();
 
 /* storage */
@@ -43,11 +43,11 @@ const drop = () => { if (!cur) return; cur.live?.remove(); if (cur.rub) paint(cu
 document.addEventListener("pointerdown", (e) => {
   const el = on && e.target.closest?.("[data-dz]"); if (!el || e.button > 0) return;
   e.preventDefault(); el.setPointerCapture?.(e.pointerId);
-  if (e.pointerType === "pen") pen = true;
-  if (e.pointerType === "touch") { fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size > 1 || pen) return drop(); } // two fingers scroll; with a pen in use, one finger does
+  if (e.pointerType === "pen") { pen = Date.now(); if (cur?.touch) drop(); } // the pen wins over a hand resting on the screen
+  if (e.pointerType === "touch") { fingers.set(e.pointerId, [e.clientX, e.clientY]); if (Date.now() - pen < 4000) return cur?.touch ? drop() : undefined; if (fingers.size > 1) return drop(); } // two fingers scroll; just after the pen, so does one, and later a finger draws again
   if (cur) return;
   const p = at(el, e), old = notes.get(name(el.dataset.dz)) || [];
-  cur = { id: e.pointerId, el, old };
+  cur = { id: e.pointerId, el, old, touch: e.pointerType === "touch" };
   if (tool === "rub") { cur.rub = old; return rub(p); }
   paint(el, old); if (!el.querySelector(":scope>.ink")) { el.insertAdjacentHTML("beforeend", '<svg class="ink" viewBox="0 0 1000 10" aria-hidden="true"></svg>'); }
   cur.s = { t: tool, c: tool === "mark" ? MARKER : color, w: tool === "mark" ? 20 : 3.5, p: [p] };
@@ -68,7 +68,7 @@ document.addEventListener("pointermove", (e) => {
 });
 const up = (e) => {
   fingers.delete(e.pointerId); if (!cur || e.pointerId !== cur.id) return;
-  const c = cur; if (e.type === "pointercancel") return drop(); cur = null;
+  const c = cur; if (e.pointerType === "pen") pen = Date.now(); if (e.type === "pointercancel") return drop(); cur = null;
   if (c.rub) { if (c.rub.length !== c.old.length) change(c.el, c.rub); } else change(c.el, [...c.old, c.s]);
 };
 document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
@@ -107,4 +107,5 @@ function toggle(v) {
   if (matchMedia("(pointer:coarse)").matches) try { if (!localStorage.getItem("qb_drawtip")) { localStorage.setItem("qb_drawtip", 1); say("Draw with one finger. Use two fingers to scroll.", true); } } catch { /* no tip */ }
 }
 export function drawButton(user, toast) { who = user; say = toast; document.getElementById("dbtn")?.remove(); document.body.insertAdjacentHTML("beforeend", `<button type="button" id="dbtn">${IC.pen}<span>Draw</span></button>`); document.getElementById("dbtn").onclick = () => toggle(true); }
-export function endDraw() { toggle(false); document.getElementById("dbtn")?.remove(); past = []; last = null; notes.clear(); }
+export function endDraw() { toggle(false); document.getElementById("dbtn")?.remove(); past = []; last = null; if (who !== null) notes.clear(); }
+export const forgetView = () => { for (const k of [...notes.keys()]) if (k.startsWith("null|")) notes.delete(k); }; // drawings in the student view last until it ends

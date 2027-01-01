@@ -1,7 +1,7 @@
 // Peter², the Edexcel question bank: the student and teacher pages.
 import { check, parseKey } from "./lib/check.mjs";
 import { api as call, file, questions as loadQuestions } from "./backend.js";
-import { ink, drawButton, endDraw } from "./draw.js";
+import { ink, drawButton, forgetView, endDraw } from "./draw.js";
 import { coming, sessions, open as openSessions } from "./exams.js";
 import { streak, badges, revision } from "./stats.js";
 import { sheetButton, endSheet, forgetSheets } from "./sheet.js";
@@ -28,7 +28,7 @@ async function inView(path) {
   const u = peek.u, l = (await call("assignments")).assignments.filter((x) => !u || x.to.includes(u)); if (!id) return { assignments: l };
   const x = l.find((y) => y.id === id); if (!x) throw Object.assign(new Error("That assignment is not there any more."), { status: 404 }); return { assignment: x };
 }
-const fresh = () => { clearTimeout(flushTimer); dirty = clean(); past = null; had = null; mine = null; $("#won")?.remove(); };
+const fresh = () => { clearTimeout(flushTimer); dirty = clean(); past = null; had = null; mine = null; $("#won")?.remove(); forgetView(); };
 async function openView(u = "") {
   const old = peek; let r = null, list = old?.list;
   if (!old) { await flush(); list = (await call("students")).students; }
