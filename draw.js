@@ -15,9 +15,9 @@ const fingers = new Map();
 let DB; const db = () => (DB ||= new Promise((ok, no) => { const r = indexedDB.open("qb_notes", 1); r.onupgradeneeded = () => r.result.createObjectStore("ink"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }));
 const run = async (mode, f) => { const s = (await db()).transaction("ink", mode).objectStore("ink"), r = f(s); return new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); };
 const name = (k) => who + "|" + k;
-async function load(k) { const n = name(k); if (!notes.has(n)) { let a = []; try { a = (await run("readonly", (s) => s.get(n))) || []; } catch { /* shown when saving */ } if (!notes.has(n)) notes.set(n, a); } return notes.get(n); }
+async function load(k) { const n = name(k); if (!notes.has(n)) { let a = []; if (who !== null) try { a = (await run("readonly", (s) => s.get(n))) || []; } catch { /* shown when saving */ } if (!notes.has(n)) notes.set(n, a); } return notes.get(n); }
 async function keep(k, a) {
-  notes.set(name(k), a);
+  notes.set(name(k), a); if (who === null) return; // the teacher's student view keeps nothing
   try { await run("readwrite", (s) => (a.length ? s.put(a, name(k)) : s.delete(name(k)))); navigator.storage?.persist?.().catch(() => {}); }
   catch { if (!warned) { warned = true; say("This browser cannot save your notes. They will be gone when you close the page."); } }
 }

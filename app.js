@@ -16,8 +16,32 @@ const ic = (p) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${p}</s
 const I = { save: ic('<path d="M6 3h12v18l-6-5-6 5z"/>'), done: ic('<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'), q: ic('<path d="M5 3h10l4 4v14H5zM9 11h6M9 15h6"/>'), a: ic('<path d="m4 7 2 2 3-4M4 16l2 2 3-4M13 7h7M13 16h7"/>') };
 const curve = (line, axis, grid) => `<svg viewBox="0 0 420 290" aria-hidden="true"><path d="M0 50H420M0 110H420M0 170H420M0 230H420M60 0V290M120 0V290M180 0V290M240 0V290M300 0V290M360 0V290" stroke="${grid}" fill="none"/><path d="M0 230H412M60 290V6" stroke="${axis}" stroke-width="2.5" fill="none"/><path d="M18 290C70 60 120 20 165 60S250 230 300 190 372 60 396 0" fill="none" stroke="${line}" stroke-width="6" stroke-linecap="round" pathLength="1" class="cv"/><path class="ct" d="M62 43H222M210 201H362" stroke="${axis}" stroke-width="2.5" stroke-dasharray="8 7"/><circle class="cd" cx="141" cy="43" r="8" fill="${axis}"/><circle class="cd" cx="283" cy="201" r="8" fill="${axis}"/></svg>`;
 
+/* The teacher's student view: the pages a student gets, with one student's real work or an empty account.
+   It lives only in this page's memory. Nothing is saved, and reloading the page ends it. */
+let peek = null; // { u: username or "", list: students, log, real: what to put back }
+async function inView(path) {
+  if (path === "progress") return { ok: true };
+  if (path === "log") return { log: peek.log }; // answers checked here are added to this list, and go when the view ends
+  const [a, id] = path.split("/"); if (a !== "assignments") throw Object.assign(new Error("This does not work in the student view."), { status: 403 });
+  const u = peek.u, l = (await call("assignments")).assignments.filter((x) => !u || x.to.includes(u)); if (!id) return { assignments: l };
+  const x = l.find((y) => y.id === id); if (!x) throw Object.assign(new Error("That assignment is not there any more."), { status: 404 }); return { assignment: x };
+}
+const fresh = () => { clearTimeout(flushTimer); dirty = clean(); past = null; had = null; mine = null; $("#won")?.remove(); };
+async function openView(u = "") {
+  const old = peek; let r = null, list = old?.list;
+  if (!old) { await flush(); list = (await call("students")).students; }
+  if (u) r = await call(`students/${encodeURIComponent(u)}/log`);
+  const real = old?.real || { me, S, tray }; fresh();
+  peek = { u, list, real, log: r?.log || [] };
+  me = r ? r.student : { username: "student", name: "Student", role: "student", units: real.me.units, exams: {}, active: true };
+  S = { done: r?.done || {}, saved: r?.saved || {}, answers: r?.answers || {}, res: r?.res || {}, levels: real.S.levels }; tray = [];
+  location.hash === "#/" ? route() : (location.hash = "#/");
+}
+function closeView() { if (!peek) return; fresh(); ({ me, S, tray } = peek.real); peek = null; }
+const viewBar = () => !peek ? "" : `<div class="vb"><div class="w"><label>Student view <select id="vs"><option value="">Empty student account</option>${peek.list.map((s) => `<option value="${esc(s.username)}"${s.username === peek.u ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label><span>Nothing you do here is saved.</span><button type="button" class="btn" id="vx">Back to my page</button></div></div>`;
+
 async function api(path, body, method = body ? "POST" : "GET", last = false) {
-  try { return await call(path, body || {}, method, last); }
+  try { return peek && path !== "logout" ? await inView(path) : await call(path, body || {}, method, last); }
   catch (e) {
     if (e.status === 401 && path !== "login" && me) { me = null; route(); }
     if (e.status === undefined) { console.error(e); throw new Error("Something went wrong. Please try again."); }
@@ -55,7 +79,7 @@ const head = (home) => { // the home page has the same buttons as large icons, s
   const h = location.hash || "#/", a = h.split("/")[1], here = (k) => (a === k || (k === "progress" && ["mistakes", "log"].includes(a)) || (k === "bank" && units().some((u) => u.id === a)) ? ' aria-current="page"' : "");
   const links = [...(me.role === "teacher" ? [["students", "Students"]] : [["progress", "My progress"]]), ["account", "Account"]];
   const tab = (k, t, more = "") => `<a href="#/${k}"${here(k) || (k === "assignments" ? here("a") : "")}><svg viewBox="0 0 24 24" aria-hidden="true">${TABS[k]}</svg><span>${t}</span>${more}</a>`;
-  return `<header><div class="w"><div class="hb"><a class="b" href="#/">${photo("h")}<span>Peter²<small>Mr. Peter Magdy</small></span></a><nav aria-label="Account">${links.map(([k, t]) => `<a href="#/${k}"${here(k)}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div>${home ? "" : `<nav class="tabs" aria-label="Main">${tab("bank", "Question bank")}${tab("papers", "Past papers")}${tab("assignments", "Assignments", '<b id="an0" hidden></b>')}</nav>`}</div></header>`;
+  return `${viewBar()}<header><div class="w"><div class="hb"><a class="b" href="#/">${photo("h")}<span>Peter²<small>Mr. Peter Magdy</small></span></a><nav aria-label="Account">${links.map(([k, t]) => `<a href="#/${k}"${here(k)}>${t}</a>`).join("")}<button id="out">Sign out</button></nav></div>${home ? "" : `<nav class="tabs" aria-label="Main">${tab("bank", "Question bank")}${tab("papers", "Past papers")}${tab("assignments", "Assignments", '<b id="an0" hidden></b>')}</nav>`}</div></header>`;
 };
 // the student's assignments, kept for the number beside the Assignments button on every page
 let mine = null, mineAt = 0;
@@ -73,11 +97,12 @@ const todo = (a) => {
 const crumb = (a) => `<nav aria-label="Breadcrumb"><ul class="crumb">${a.map(([t, h]) => `<li>${h ? `<a href="${h}">${esc(t)}</a>` : `<span aria-current="page">${esc(t)}</span>`}</li>`).join("")}</ul></nav>`;
 const page = (html, home) => {
   app.innerHTML = head(home) + html; badge();
+  if (peek) { $("#vx").onclick = () => { closeView(); location.hash === "#/" ? route() : (location.hash = "#/"); }; $("#vs").onchange = (e) => openView(e.target.value).catch((x) => { toast(x.message); e.target.value = peek.u; }); }
   if (me.role !== "teacher" && !past) myLog().catch(() => {});
   if (me.role !== "teacher") myAssignments().catch(() => {}); // the page still works without the number
   $("#out").onclick = signOut;
 };
-const signOut = async () => { await flush(); try { await api("logout", {}); } catch (e) { return toast(e.message); } me = null; mine = null; past = null; dirty = clean(); location.hash = "#/"; route(); };
+const signOut = async () => { closeView(); await flush(); try { await api("logout", {}); } catch (e) { return toast(e.message); } me = null; mine = null; past = null; dirty = clean(); location.hash = "#/"; route(); };
 const bar = (d, t) => `<span class="bar"><i style="width:${t ? (100 * d) / t : 0}%"></i></span>`;
 const doneIn = (qs) => qs.filter((q) => S.done[q.id]).length;
 const level = (q) => S.levels[q.id] ?? q.l;
@@ -120,10 +145,12 @@ const ICONS = {
   assignments: '<rect x="20" y="16" width="64" height="78" rx="9" fill="#fff"/><rect x="37" y="8" width="30" height="18" rx="6" fill="#ffc63d"/><path d="M47 43h25M47 59h25M47 75h16" stroke="#9dbcf0" stroke-width="6" stroke-linecap="round"/><g fill="none" stroke="#1b7a4b" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><path class="dr" pathLength="1" d="M31 43l3 3 6-7"/><path class="dr" pathLength="1" d="M31 59l3 3 6-7"/></g><circle cx="35" cy="75" r="4" fill="#9dbcf0"/>',
   papers: '<path d="M10 30a8 8 0 0 1 8-8h22l10 11h34a8 8 0 0 1 8 8v44a8 8 0 0 1-8 8H18a8 8 0 0 1-8-8z" fill="#fff" opacity=".35"/><g class="up2"><rect x="26" y="12" width="50" height="62" rx="6" fill="#fff"/><path d="M37 27h28M37 39h28M37 51h16" stroke="#9dbcf0" stroke-width="6" stroke-linecap="round"/></g><path d="M10 58h82l-6 29a8 8 0 0 1-8 6H24a8 8 0 0 1-8-6z" fill="#d5e5fc"/>',
 };
+const ICON_EYE = ic('<path d="M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>');
 function homePage() {
   document.title = "Peter²";
   const us = units(), ps = us.filter((u) => u.papers), tile = (k, t, d, more = "") => `<a class="big" href="#/${k}"><svg viewBox="0 0 104 104" aria-hidden="true">${ICONS[k]}</svg><strong>${t}${more}</strong><span>${d}</span></a>`;
-  page(`<section class="hero"><div class="w"><div><h1>Hello, ${esc(me.name)}</h1><p>What would you like to open?</p>${installBtn("")}</div>${me.role === "teacher" ? "" : `<div class="chips" id="chips">${examChips(me)}</div>`}</div></section><main class="w">${us.length ? `<div class="bigs">${tile("bank", "Question bank", "Questions by topic")}${ps.length ? tile("papers", "Past papers", "Full papers and mark schemes") : ""}${tile("assignments", "Assignments", me.role === "teacher" ? "Give work and see results" : "Work from your teacher", ' <b id="an0" hidden></b>')}</div>${me.role === "teacher" ? "" : `<div class="two2">${small("mistakes", "My mistakes", "Practise the questions you got wrong")}${small("progress", "My progress", "Your topics, streak and badges")}</div>`}<div id="todo"></div>` : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`, true);
+  page(`<section class="hero"><div class="w"><div><h1>Hello, ${esc(me.name)}</h1><p>What would you like to open?</p>${me.role === "teacher" ? `<button type="button" class="btn sv0" id="sv0">${ICON_EYE}Student view</button>` : ""}${installBtn("")}</div>${me.role === "teacher" ? "" : `<div class="chips" id="chips">${examChips(me)}</div>`}</div></section><main class="w">${us.length ? `<div class="bigs">${tile("bank", "Question bank", "Questions by topic")}${ps.length ? tile("papers", "Past papers", "Full papers and mark schemes") : ""}${tile("assignments", "Assignments", me.role === "teacher" ? "Give work and see results" : "Work from your teacher", ' <b id="an0" hidden></b>')}</div>${me.role === "teacher" ? "" : `<div class="two2">${small("mistakes", "My mistakes", "Practise the questions you got wrong")}${small("progress", "My progress", "Your topics, streak and badges")}</div>`}<div id="todo"></div>` : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`, true);
+  if ($("#sv0")) $("#sv0").onclick = async (e) => { const b = e.currentTarget; b.disabled = true; try { await openView(); } catch (x) { toast(x.message); b.disabled = false; } };
   if (me.role !== "teacher") myLog().then((h) => { const el = $("#chips"); if (!el) return; if (!$(".stk", el)) el.insertAdjacentHTML("afterbegin", streakChip(streak(h, S.done))); const k = wrongOnes(h).length; if (k && $("#mk0")) { $("#mk0").hidden = false; $("#mk0").textContent = k; } }).catch(() => {});
   if (me.role !== "teacher") myAssignments().then((a) => { if ($("#todo") && a.length) $("#todo").innerHTML = `<h2>Your assignments</h2>${todo(a)}`; }).catch((e) => toast(e.message));
 }
@@ -219,7 +246,7 @@ function questions(qs, hero, foot, go, mixed) {
     $("#list").innerHTML = qs.map((q, k) => `<article id="q${k + 1}" data-k="${k + 1}"><h2>Question ${k + 1}</h2><div class="card"><div><div class="top"><span class="s">${mixed ? `${q.u.id}, ${esc(q.t.name)}<br>` : ""}${esc(q.s)}</span>${badge(k)}<b>${n(q.m, "mark")}</b></div><div class="pane" role="tabpanel" id="p${k + 1}" aria-labelledby="tq${k + 1}">${img(k, "q")}</div>${slots(q, k)}</div>
 <aside><div class="mk"><button class="sv" data-a="saved">${I.save}<span></span></button><button data-a="done">${I.done}<span></span></button></div><div role="tablist" aria-label="Question ${k + 1}"><button role="tab" id="tq${k + 1}" data-t="q" aria-controls="p${k + 1}" aria-selected="true">${I.q}Question</button><button role="tab" id="ta${k + 1}" data-t="a" aria-controls="p${k + 1}" aria-selected="false" tabindex="-1">${I.a}Mark scheme</button></div></aside></div></article>`).join("");
     qs.forEach((q, k) => $$(".slot", $("#q" + (k + 1))).forEach((el) => { const j = +el.dataset.j, a = S.answers[q.id]?.[j], r = S.res[q.id]?.[j]; if (a) fill(el, a); if (r != null) feedback(el, r); }));
-    paint(); showTray(); drawButton(me.username, toast); ink($("#list"));
+    paint(); showTray(); drawButton(peek ? null : me.username, toast); ink($("#list"));
     if (go && $("#q" + go)) $("#q" + go).scrollIntoView();
   }).catch((e) => { if ($("#none") && location.hash === here) $("#none").textContent = e.message; });
 }
@@ -560,7 +587,7 @@ async function paperPage(u, x, k) {
     };
     // pages far from the screen are cleared again, so a long paper does not fill a phone's memory
     const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) draw(e.target); else if (e.target.firstChild) { e.target.replaceChildren(); delete e.target.dataset.on; } }), { rootMargin: "1500px 0px" });
-    $$(".pp", box).forEach((el) => io.observe(el)); drawButton(me.username, toast); box.oncontextmenu = (e) => e.preventDefault(); // papers are for reading here, so no "save image" menu
+    $$(".pp", box).forEach((el) => io.observe(el)); drawButton(peek ? null : me.username, toast); box.oncontextmenu = (e) => e.preventDefault(); // papers are for reading here, so no "save image" menu
   } catch (e) { if (location.hash === h) $("#pg").innerHTML = `<p class="msg">${esc(e.status ? e.message : "This paper did not open. Please refresh the page and try again.")}</p>`; if (!e.status) console.error(e); }
 }
 
@@ -569,7 +596,7 @@ async function route() {
   if (pdf) { pdf.destroy(); pdf = null; }
   window.mathVirtualKeyboard?.hide();
   urls.splice(0).forEach(URL.revokeObjectURL);
-  if (!me) { D = null; return loginPage(); }
+  if (!me) { peek = null; D = null; return loginPage(); }
   if (D && Date.now() - loaded > 18e5) D = null; // a page left open picks up new answers
   if (!D) {
     app.innerHTML = `<p id="msg">Loading…</p>`;

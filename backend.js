@@ -227,7 +227,7 @@ export async function api(path, b = {}, method = "GET", last = false) {
   if (me.role !== "teacher") throw new Err(403, "Only the teacher can do this.");
   if (path === "level") { await commit([patch("qb_meta/levels", { [b.id]: b.level }, [fp(b.id)])]); return { ok: true }; }
   if (a === "students" && !id) return method === "POST" ? addStudents(b) : listStudents();
-  if (a === "students" && sub === "log") { const [x, log, p] = await Promise.all([student(id), readLog(id), query("qb_progress", "user", "EQUAL", id)]); return { student: shown(id, x), log, done: merge(p).done }; }
+  if (a === "students" && sub === "log") { const [x, log, p] = await Promise.all([student(id), readLog(id), query("qb_progress", "user", "EQUAL", id)]); return { student: shown(id, x), log, ...merge(p) }; }
   if (a === "students") return changeStudent(id, b, method === "DELETE");
   throw new Err(404, "Not found.");
 }
