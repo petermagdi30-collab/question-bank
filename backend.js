@@ -1,5 +1,6 @@
 // The question bank's storage: Firebase sign-in and Firestore, called directly over the web.
 // What each person may read or write is decided by the access rules in Firebase, not by this file.
+import { MOVED } from "./moved.js";
 const L = new URLSearchParams(location.search).has("emulator") && ["localhost", "127.0.0.1"].includes(location.hostname);
 const PROJECT = "petermagdy-sat", KEY = "AIzaSyAnRDExU8A0M-5pJHYeYKPeKQp4h8YI-38", DOMAIN = "students.petermagdy-sat.app";
 const ID = (L ? "http://localhost:9099/" : "https://") + "identitytoolkit.googleapis.com/v1/accounts:";
@@ -91,7 +92,7 @@ const shown = (u, x) => ({ username: u, name: x.name, role: "student", units: x.
 async function who() {
   const mail = ses.mail.toLowerCase();
   if (!mail.endsWith("@" + DOMAIN)) {
-    try { levels = (await get("qb_meta/levels")) || {}; await list("qb_keys"); } catch (e) { if (e.status === 403) { keep(null); throw new Err(403, "This is not the teacher account."); } throw e; }
+    try { levels = spread((await get("qb_meta/levels")) || {}, "level"); await list("qb_keys"); } catch (e) { if (e.status === 403) { keep(null); throw new Err(403, "This is not the teacher account."); } throw e; }
     return { username: mail, name: "Mr. Peter Magdy", role: "teacher", units: UNITS, active: true };
   }
   const u = mail.split("@")[0]; let x;
@@ -100,14 +101,27 @@ async function who() {
   if (x.active === false) { keep(null); throw new Err(403, "This account is paused. Please ask your teacher."); }
   return shown(u, x);
 }
-const merge = (docs) => { const o = { done: {}, saved: {}, answers: {}, res: {} }; for (const d of docs) for (const f in o) Object.assign(o[f], d?.[f]); return o; };
+/* Some questions were split so that each part sits in its own topic. Work saved under an old id is shown on its parts. */
+const spread = (o, f) => { for (const id of Object.keys(o || {})) if (MOVED[id]) { for (const [to, ps] of MOVED[id]) if (!(to in o)) { const v = f === "answers" || f === "res" ? ps.map((j) => o[id]?.[j] ?? (f === "res" ? null : "")) : o[id]; if (!Array.isArray(v) || v.some((x) => x !== null && x !== "")) o[to] = v; } delete o[id]; } return o; };
+const joined = (docs) => { const o = { done: {}, saved: {}, answers: {}, res: {} }; for (const d of docs) for (const f in o) Object.assign(o[f], d?.[f]); return o; };
+const merge = (docs) => { const o = joined(docs); for (const f in o) spread(o[f], f); return o; };
+const entry = (x) => { const to = MOVED[x.i]?.find(([, ps]) => ps.includes(x.p)); return to ? { ...x, i: to[0], p: to[1].indexOf(x.p) } : x; };
+// an assignment keeps the parts that are still in the same unit, so it stays right for everyone who has it
+export const nowIn = (qs) => [...new Set((qs || []).flatMap((id) => { const to = MOVED[id]?.map((x) => x[0]); if (!to) return [id]; const same = to.filter((x) => x.slice(0, 2) === id.slice(0, 2)); return same.length ? same : to; }))];
+// the signed-in person's own work is saved once under the new ids, and the old ones go
+async function settle(docs) {
+  const old = joined(docs), now = merge(docs), b = { done: {}, saved: {}, answers: {}, res: {} }; let n = 0;
+  for (const f in b) for (const id in old[f]) if (MOVED[id]) { n++; b[f][id] = f === "answers" ? [] : f === "res" ? undefined : 0; for (const [to] of MOVED[id]) if (now[f][to] !== undefined) b[f][to] = now[f][to]; }
+  if (n) await progress(b).catch(() => {});
+  return now;
+}
 async function session(signingIn) {
   me = await who();
   if (signingIn && me.role === "student") await claimDevice(me.username);
-  if (me.role === "teacher") { const p = await get("qb_progress/teacher"); return { user: me, ...merge([p]), levels }; }
-  const [l, ...p] = await Promise.all([get("qb_meta/levels"), ...me.units.map((u) => get(`qb_progress/${me.username}~${u}`))]); levels = l || {};
+  if (me.role === "teacher") { const p = await get("qb_progress/teacher"); return { user: me, ...(await settle([p])), levels }; }
+  const [l, ...p] = await Promise.all([get("qb_meta/levels"), ...me.units.map((u) => get(`qb_progress/${me.username}~${u}`))]); levels = spread(l || {}, "level");
   if (Date.now() - (me.seen || 0) > 36e5) commit([patch("qb_users/" + me.username, { seen: Date.now() })]).catch(() => {});
-  return { user: me, ...merge(p), levels };
+  return { user: me, ...(await settle(p)), levels };
 }
 
 async function progress(b, last) {
@@ -115,7 +129,7 @@ async function progress(b, last) {
   const at = (id) => (sets[teacher ? "teacher" : `${me.username}~${id.slice(0, 2)}`] ||= { data: { user: me.username }, mask: ["user"] });
   const open = (id) => goodId(id) && me.units.includes(id.slice(0, 2));
   const put1 = (f, id, v) => { const s = at(id); s.mask.push(`${f}.${fp(id)}`); if (v !== undefined) (s.data[f] ||= {})[id] = v; };
-  for (const f of ["done", "saved"]) for (const [id, v] of Object.entries(b[f] || {})) if (open(id)) put1(f, id, v ? now : undefined);
+  for (const f of ["done", "saved"]) for (const [id, v] of Object.entries(b[f] || {})) if (open(id)) put1(f, id, v ? (v > 1e12 ? v : now) : undefined);
   for (const [id, v] of Object.entries(b.answers || {})) if (open(id)) { const a = (v || []).slice(0, 8).map((x) => String(x ?? "").slice(0, 500)); put1("answers", id, a.some(Boolean) ? a : undefined); }
   for (const [id, v] of Object.entries(b.res || {})) if (open(id)) put1("res", id, v);
   const w = Object.entries(sets).map(([k, s]) => patch("qb_progress/" + k, s.data, s.mask));
@@ -124,7 +138,7 @@ async function progress(b, last) {
   if (w.length) await commit(w, last);
   return { ok: true };
 }
-const readLog = async (u) => (await query("qb_log", "user", "EQUAL", u)).sort((a, b) => (a.$ < b.$ ? -1 : 1)).flatMap((d) => (d.e || []).map((x) => { const { n, ...y } = JSON.parse(x); return y; })).sort((a, b) => a.t - b.t);
+const readLog = async (u) => (await query("qb_log", "user", "EQUAL", u)).sort((a, b) => (a.$ < b.$ ? -1 : 1)).flatMap((d) => (d.e || []).map((x) => { const { n, ...y } = JSON.parse(x); return entry(y); })).sort((a, b) => a.t - b.t);
 
 /* students: each has a Firebase account, shared with the practice hub if it was made there */
 async function addStudents(b) {
@@ -173,16 +187,16 @@ async function saveGroup({ from = "", name: to = "", members = [] }, remove) {
 }
 async function wholeClass() {
   const [us, ps, ls] = await Promise.all([list("qb_users"), allProgress(), list("qb_log")]), by = {};
-  for (const d of ls.sort((a, b) => (a.$ < b.$ ? -1 : 1))) (by[d.user] ||= []).push(...(d.e || []).map((x) => JSON.parse(x)));
+  for (const d of ls.sort((a, b) => (a.$ < b.$ ? -1 : 1))) (by[d.user] ||= []).push(...(d.e || []).map((x) => entry(JSON.parse(x))));
   return { students: us.map((x) => ({ ...shown(x.$, x), done: ps[x.$]?.done || {}, log: (by[x.$] || []).sort((a, b) => a.t - b.t) })).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
 async function assignments(id, b, method) {
-  const teacher = me.role === "teacher", out = ({ $, ...a }) => ({ id: $, ...a }), order = (x, y) => (x.due < y.due ? 1 : x.due > y.due ? -1 : y.created - x.created);
+  const teacher = me.role === "teacher", out = ({ $, ...a }) => ({ id: $, ...a, qs: nowIn(a.qs) }), order = (x, y) => (x.due < y.due ? 1 : x.due > y.due ? -1 : y.created - x.created);
   if (method === "GET") {
     if (!teacher) { const l = (await query("qb_assign", "to", "ARRAY_CONTAINS", me.username)).map(out).sort(order); if (!id) return { assignments: l }; const a = l.find((x) => x.id === id); if (!a) throw new Err(404, GONE); return { assignment: a }; }
     if (!id) { const [l, ps] = await Promise.all([list("qb_assign"), allProgress()]); return { assignments: l.map(out).sort(order).map((a) => ({ ...a, finished: a.to.filter((n) => a.qs.every((q) => ps[n]?.done[q])).length })) }; }
-    const a = await get("qb_assign/" + id); if (!a) throw new Err(404, GONE);
+    const a = await get("qb_assign/" + id); if (!a) throw new Err(404, GONE); a.qs = nowIn(a.qs);
     const [us, ps] = await Promise.all([list("qb_users"), allProgress()]), set = new Set(a.qs);
     const rows = await Promise.all(us.filter((u) => a.to.includes(u.$)).map(async (u) => ({ username: u.$, name: u.name, done: Object.fromEntries(a.qs.filter((q) => ps[u.$]?.done[q]).map((q) => [q, ps[u.$].done[q]])), log: (await readLog(u.$)).filter((x) => set.has(x.i)) })));
     return { assignment: { id, ...a }, students: rows.sort((x, y) => x.name.localeCompare(y.name)) };

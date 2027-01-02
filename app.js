@@ -1,6 +1,6 @@
 // Peter², the Edexcel question bank: the student and teacher pages.
 import { check, parseKey } from "./lib/check.mjs";
-import { api as call, file, questions as loadQuestions } from "./backend.js";
+import { api as call, file, questions as loadQuestions, nowIn } from "./backend.js";
 import { ink, drawButton, forgetView, endDraw } from "./draw.js";
 import { coming, sessions, open as openSessions } from "./exams.js";
 import { streak, badges, revision } from "./stats.js";
@@ -51,7 +51,7 @@ async function api(path, body, method = body ? "POST" : "GET", last = false) {
   }
 }
 function toast(t, info) { $("#toast")?.remove(); document.body.insertAdjacentHTML("beforeend", `<div id="toast" role="alert"${info === true ? ' class="info"' : ""}>${esc(t)}</div>`); setTimeout(() => $("#toast")?.remove(), 5000); }
-function take(j) { me = j.user; S = { done: j.done || {}, saved: j.saved || {}, answers: j.answers || {}, res: j.res || {}, levels: j.levels || {} }; try { tray = me?.role === "teacher" ? JSON.parse(localStorage.getItem("qb_tray") || "[]") : []; } catch { tray = []; } }
+function take(j) { me = j.user; S = { done: j.done || {}, saved: j.saved || {}, answers: j.answers || {}, res: j.res || {}, levels: j.levels || {} }; try { tray = me?.role === "teacher" ? nowIn(JSON.parse(localStorage.getItem("qb_tray") || "[]")) : []; } catch { tray = []; } }
 
 /* progress is sent in small batches, and kept to retry if the connection drops */
 function mark(kind, id, on) { on ? (S[kind][id] = on === true ? 1 : on) : delete S[kind][id]; dirty[kind][id] = S[kind][id] || 0; if (kind === "done") { badge(); newBadges(); } clearTimeout(flushTimer); flushTimer = setTimeout(flush, 700); }
