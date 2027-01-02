@@ -159,10 +159,11 @@ function homePage() {
 function bankPage() {
   document.title = "Question bank | Peter²";
   const us = units();
-  page(`<section class="hero"><div class="w"><h1>Question bank</h1><p>Pick a unit, then a topic.</p></div></section><main class="w">${us.length ? Object.entries(GROUP).map(([g, t]) => {
+  page(`<section class="hero"><div class="w"><h1>Question bank</h1><p>Pick a unit, then a topic, or search.</p></div></section><main class="w">${us.length ? finder("For example: probability, circle, proof") + `<div id="rest">` + Object.entries(GROUP).map(([g, t]) => {
     const a = us.filter((u) => u.group === g);
     return a.length ? `<h2>${t}</h2><div class="units">${a.map((u) => { const qs = u.topics.flatMap((x) => x.qs), d = doneIn(qs); return `<a class="unit" href="#/${u.id}"><b>${u.id}</b><strong>${u.name}</strong><span>${n(u.topics.length, "topic")}, ${n(qs.length, "question")}</span>${bar(d, qs.length)}<span>${d} done</span></a>`; }).join("")}</div>` : "";
-  }).join("") : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`);
+  }).join("") + "</div>" : `<p class="msg">No units are open for your account yet. Please ask your teacher.</p>`}</main>`);
+  if (us.length) startFinder(us);
 }
 async function myAssignPage() {
   document.title = "Assignments | Peter²"; const h = location.hash;
@@ -176,7 +177,8 @@ const when = (t) => new Date(t).toLocaleString("en-GB", { day: "numeric", month:
 const href = (x) => `#/${x.u.id}/${x.t.n}/${x.n}`;
 function unitPage(u) {
   document.title = `${u.id} topics | Peter²`;
-  page(`<section class="hero"><div class="w">${crumb([["Question bank", "#/bank"], [u.id]])}<h1>${u.name} (${u.id}) <small>Choose a topic</small></h1></div></section><main class="w"><ol class="topics">${u.topics.map((t) => { const d = doneIn(t.qs); return `<li><a href="#/${u.id}/${t.n}"><b>${t.n}</b><strong>${esc(t.name)}</strong><span>${n(t.qs.length, "question")}</span><span class="p">${bar(d, t.qs.length)}${d} of ${t.qs.length} done</span></a></li>`; }).join("")}</ol></main>`);
+  page(`<section class="hero"><div class="w">${crumb([["Question bank", "#/bank"], [u.id]])}<h1>${u.name} (${u.id}) <small>Choose a topic</small></h1></div></section><main class="w">${finder(u.topics.some((t) => t.subs) ? "For example: circle, proof, tangent" : "Type a topic name")}<ol class="topics" id="rest">${u.topics.map((t) => { const d = doneIn(t.qs); return `<li><a href="#/${u.id}/${t.n}"><b>${t.n}</b><strong>${esc(t.name)}</strong><span>${n(t.qs.length, "question")}</span><span class="p">${bar(d, t.qs.length)}${d} of ${t.qs.length} done</span></a>${subLinks(u, t)}</li>`; }).join("")}</ol></main>`);
+  startFinder([u]);
 }
 
 async function bin(u, t, k) {
@@ -187,17 +189,39 @@ async function pictures(xs, k) { // questions can come from several topics
   const files = new Map(); for (const x of xs) files.set(x.t, files.get(x.t) || bin(x.u, x.t, k));
   return Promise.all(xs.map(async (x) => (await files.get(x.t))(x)));
 }
+// finding a topic or a subtopic by name; the units given are the ones this person can open
+const WORDS = { derivative: "different", differentiate: "different", derive: "different", integral: "integrat", integrate: "integrat", sequence: "sequence", trig: "trigonometr", maximum: "stationary", minimum: "stationary", sin: "sine", cos: "cosine", log: "logarithm", quadratic: "quadratic", probabilitie: "probabilit", probability: "probabilit" };
+const wordsOf = (x) => x.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w)).map((w) => WORDS[w] || w);
+const subHref = (u, t, g) => `#/${u.id}/${t.n}/s${g + 1}`;
+function findTopics(us, text) {
+  const w = wordsOf(text), out = [], has = (s) => w.every((x) => s.toLowerCase().includes(x));
+  for (const u of us) for (const t of u.topics) {
+    const top = `${u.id} ${u.name} ${t.name}`;
+    if (has(top)) out.push([u, t]);
+    else (t.subs || []).forEach((s, g) => has(`${top} ${s[0]}`) && out.push([u, t, g]));
+  }
+  return out;
+}
+const finder = (hint) => `<div class="find"><label for="fq">Search by topic or subtopic</label><input id="fq" type="search" autocomplete="off" placeholder="${hint}"><p class="vh" id="fc" role="status"></p></div><div id="fr" hidden></div>`;
+function startFinder(us) {
+  const rest = $("#rest");
+  $("#fq").oninput = () => {
+    const x = $("#fq").value.trim(), a = x ? findTopics(us, x) : []; rest.hidden = !!x; $("#fr").hidden = !x; $("#fc").textContent = x ? `${n(a.length, "result")}` : "";
+    $("#fr").innerHTML = !x ? "" : a.length ? `<ol class="topics fres">${a.map(([u, t, g]) => `<li><a href="${g == null ? `#/${u.id}/${t.n}` : subHref(u, t, g)}"><b>${u.id}</b><strong>${esc(g == null ? t.name : t.subs[g][0])}${g == null ? "" : `<small>Topic ${t.n}: ${esc(t.name)}</small>`}</strong><span>${n(g == null ? t.qs.length : t.subs[g][1], "question")}</span></a>${g == null ? subLinks(u, t, wordsOf(x)) : ""}</li>`).join("")}</ol>` : `<p class="msg">No topic or subtopic matches “${esc(x)}”. Try one word, for example circle.</p>`;
+  };
+}
+const subLinks = (u, t, w = []) => t.subs ? `<div class="subs">${t.subs.map(([x, c], g) => `<a${w.length && w.every((y) => x.toLowerCase().includes(y)) ? ` class="hit"` : ""} href="${subHref(u, t, g)}">${esc(x)} <i>${c}</i></a>`).join("")}</div>` : "";
 function topicPage(u, t, go) {
   document.title = `${t.name} | ${u.id}`;
   const i = u.topics.indexOf(t), prev = u.topics[i - 1], next = u.topics[i + 1], years = t.qs.map((q) => q.s.match(/20\d\d/)[0]).sort();
-  questions(t.qs.map((q) => Q[q.id]), `<section class="hero pic"><div class="w"><div>${crumb([["Question bank", "#/bank"], [u.id, "#/" + u.id], [t.name]])}<h1>${u.name} (${u.id}) <small>Topic ${t.n}: ${esc(t.name)}</small></h1><p>${n(t.qs.length, "past paper question")} from ${years[0] === years.at(-1) ? years[0] : `${years[0]} to ${years.at(-1)}`}, in order from easiest to hardest.</p></div><img class="art" src="art/${u.id}-${t.n}.webp" alt=""></div></section>`,
-    `<div class="next">${prev ? `<a class="btn q" href="#/${u.id}/${prev.n}">Previous: ${esc(prev.name)}</a>` : "<span></span>"}${next ? `<a class="btn" href="#/${u.id}/${next.n}">Next: ${esc(next.name)}</a>` : ""}</div>`, go);
+  questions(t.qs.map((q) => Q[q.id]), `<section class="hero pic"><div class="w"><div>${crumb([["Question bank", "#/bank"], [u.id, "#/" + u.id], [t.name]])}<h1>${u.name} (${u.id}) <small>Topic ${t.n}: ${esc(t.name)}</small></h1><p>${n(t.qs.length, "past paper question")} from ${years[0] === years.at(-1) ? years[0] : `${years[0]} to ${years.at(-1)}`}${t.subs ? `, in ${n(t.subs.length, "subtopic")}. Each subtopic goes from easiest to hardest` : ", in order from easiest to hardest"}.</p></div><img class="art" src="art/${u.id}-${t.n}.webp" alt=""></div></section>`,
+    `<div class="next">${prev ? `<a class="btn q" href="#/${u.id}/${prev.n}">Previous: ${esc(prev.name)}</a>` : "<span></span>"}${next ? `<a class="btn" href="#/${u.id}/${next.n}">Next: ${esc(next.name)}</a>` : ""}</div>`, go, false, t.subs && [u, t]);
 }
-function questions(qs, hero, foot, go, mixed) {
-  const teacher = me.role === "teacher", years = qs.map((q) => q.s.match(/20\d\d/)[0]).sort(), pics = {}, here = location.hash;
-  let view = "all", lev = "";
+function questions(qs, hero, foot, go, mixed, grouped) {
+  const teacher = me.role === "teacher", years = qs.map((q) => q.s.match(/20\d\d/)[0]).sort(), pics = {}, subs = grouped ? grouped[1].subs : [], from = /^s\d+$/.test(go || "") && subs[go.slice(1) - 1] ? go.slice(1) - 1 : "";
+  let view = "all", lev = "", sub = from, here = location.hash;
   page(`${hero}
-<section class="fil" aria-label="Filters"><div class="w"><div class="row">
+<section class="fil" aria-label="Filters"><div class="w">${subs.length ? `<div class="f fsb"><span id="sl">Subtopic</span><div id="fsb" role="group" aria-labelledby="sl"></div></div>` : ""}<div class="row">
 <div class="f"><span id="dl">Difficulty</span><div class="seg" id="lv" role="group" aria-labelledby="dl"></div></div>
 <div class="f"><span id="vl">Show</span><div class="seg" id="vw" role="group" aria-labelledby="vl">${[["all", "All"], ["done", "Done"], ["todo", "Not done"], ["saved", teacher ? "Added" : "Saved"]].map(([v, x]) => `<button data-v="${v}" aria-pressed="${v === "all"}">${x}</button>`).join("")}</div></div>
 <label class="f">Year<select id="yr"><option value="">All</option>${[...new Set(years)].map((y) => `<option>${y}</option>`).join("")}</select></label>
@@ -208,19 +232,22 @@ function questions(qs, hero, foot, go, mixed) {
   const badge = (k) => { const l = level(qs[k]); return teacher ? `<select class="lv lv${l}" aria-label="Difficulty of question ${k + 1}">${LV.map((x, j) => `<option value="${j}"${j === l ? " selected" : ""}>${x}</option>`).join("")}</select>` : `<span class="lv lv${l}">${LV[l]}</span>`; };
   const paint = () => {
     const y = $("#yr").value, c = [0, 0, 0]; let shown = 0;
-    qs.forEach((q) => c[level(q)]++);
+    const inSub = (q) => sub === "" || q.g === sub, some = qs.filter(inSub);
+    some.forEach((q) => c[level(q)]++);
+    if (subs.length) $("#fsb").innerHTML = [["All", qs.length], ...subs].map(([x, m], j) => `<button data-g="${j ? j - 1 : ""}" aria-pressed="${sub === (j ? j - 1 : "")}">${esc(x)} <i>${m}</i></button>`).join("");
     $("#lv").innerHTML = ["All", ...LV].map((x, j) => `<button data-l="${j ? j - 1 : ""}" aria-pressed="${lev === (j ? String(j - 1) : "")}"${j && !c[j - 1] ? ` disabled title="No ${x.toLowerCase()} questions here"` : ""}>${x}${j ? ` (${c[j - 1]})` : ""}</button>`).join("");
     qs.forEach((q, k) => {
       const el = $("#q" + (k + 1)), d = !!S.done[q.id], s = teacher ? tray.includes(q.id) : !!S.saved[q.id];
       if (!el) return;
-      const on = (!y || q.s.includes(y)) && (lev === "" || level(q) === +lev) && (view === "all" || (view === "done" ? d : view === "todo" ? !d : s));
+      const on = inSub(q) && (!y || q.s.includes(y)) && (lev === "" || level(q) === +lev) && (view === "all" || (view === "done" ? d : view === "todo" ? !d : s));
       el.hidden = !on; shown += on;
       const [bs, bd] = $$(".mk button", el);
       bs.setAttribute("aria-pressed", s); bs.lastChild.textContent = teacher ? (s ? "Added" : "Add to assignment") : s ? "Saved" : "Save";
       bd.setAttribute("aria-pressed", d); bd.lastChild.textContent = d ? "Done" : "Mark done";
       $("#nums").children[k].className = d ? "d" : "";
     });
-    const d = doneIn(qs); $("#pt").textContent = `${d} of ${qs.length} done`; $("#pb").style.width = (100 * d) / qs.length + "%";
+    $$("#list .sub").forEach((h) => { h.hidden = !qs.some((q, k) => q.g === +h.dataset.g && !$("#q" + (k + 1)).hidden); });
+    const d = doneIn(some); $("#pt").textContent = `${d} of ${some.length} done${sub === "" ? "" : " in this subtopic"}`; $("#pb").style.width = (100 * d) / some.length + "%";
     if (pics.q) { $("#none").hidden = shown > 0; $("#none").textContent = "No questions match these filters."; }
   };
   const tab = async (art, key) => {
@@ -235,7 +262,9 @@ function questions(qs, hero, foot, go, mixed) {
   $("#lv").onclick = (e) => { const b = e.target.closest("button"); if (b) { lev = b.dataset.l; paint(); $(`#lv [data-l="${lev}"]`).focus(); } };
   $("#vw").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; view = b.dataset.v; for (const x of $("#vw").children) x.setAttribute("aria-pressed", x === b); paint(); };
   $("#yr").onchange = paint;
-  $("#nums").onclick = (e) => { const b = e.target.closest("button"), el = b && $("#q" + b.textContent); if (!el) return; if (el.hidden) { $("#yr").value = ""; lev = ""; $("#vw").children[0].click(); } $(".go").open = false; el.scrollIntoView(); };
+  const pickSub = (g) => { sub = g; if (g !== "" && lev !== "" && !qs.some((q) => q.g === g && level(q) === +lev)) lev = ""; const [u, t] = grouped; history.replaceState(null, "", g === "" ? `#/${u.id}/${t.n}` : subHref(u, t, g)); here = location.hash; paint(); };
+  if (subs.length) $("#fsb").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; pickSub(b.dataset.g === "" ? "" : +b.dataset.g); $(`#fsb [data-g="${b.dataset.g}"]`).focus(); };
+  $("#nums").onclick = (e) => { const b = e.target.closest("button"), el = b && $("#q" + b.textContent); if (!el) return; if (el.hidden) { if (sub !== "") pickSub(""); $("#yr").value = ""; lev = ""; $("#vw").children[0].click(); } $(".go").open = false; el.scrollIntoView(); };
   $("#list").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const art = b.closest("article"), q = qs[art.dataset.k - 1]; if (b.matches(".wr")) return openAnswer(b, q); if (b.matches(".add")) { const s = b.closest(".slot"), f = $("math-field", s), empty = boxes(s).find((x) => x !== f && !x.dataset.v); if (f && !f.value.trim()) return f.focus(); if (empty) return openAnswer(empty, q); const x = addBox(s); b.before(x); return openAnswer(x, q); } if (b.dataset.c) return checkPart(b, q, paint); if (b.dataset.t) return tab(art, b.dataset.t); if (teacher && b.dataset.a === "saved") { tray = tray.includes(q.id) ? tray.filter((x) => x !== q.id) : [...tray, q.id]; keepTray(); return paint(); } mark(b.dataset.a, q.id, !S[b.dataset.a][q.id]); paint(); };
   $("#list").onpointerdown = (e) => { if (e.target.closest("[data-c],.add")) e.preventDefault(); }; // keeps the page still while the keyboard is open
   $("#list").addEventListener("answer", (e) => checkPart($("[data-c]", e.target.closest(".slot")), qs[e.target.closest("article").dataset.k - 1], paint));
@@ -245,11 +274,11 @@ function questions(qs, hero, foot, go, mixed) {
   pictures(qs, "q").then((p) => {
     if (location.hash !== here || !$("#list")) return;
     pics.q = p;
-    $("#list").innerHTML = qs.map((q, k) => `<article id="q${k + 1}" data-k="${k + 1}"><h2>Question ${k + 1}</h2><div class="card"><div><div class="top"><span class="s">${mixed ? `${q.u.id}, ${esc(q.t.name)}<br>` : ""}${esc(q.s)}</span>${badge(k)}<b>${n(q.m, "mark")}</b></div><div class="pane" role="tabpanel" id="p${k + 1}" aria-labelledby="tq${k + 1}">${img(k, "q")}</div>${slots(q, k)}</div>
+    $("#list").innerHTML = qs.map((q, k) => `${subs.length && q.g !== qs[k - 1]?.g ? `<h2 class="sub" data-g="${q.g}">${esc(subs[q.g][0])}</h2>` : ""}<article id="q${k + 1}" data-k="${k + 1}"><h2>Question ${k + 1}</h2><div class="card"><div><div class="top"><span class="s">${mixed ? `${q.u.id}, ${esc(q.t.name)}<br>` : ""}${esc(q.s)}</span>${badge(k)}<b>${n(q.m, "mark")}</b></div><div class="pane" role="tabpanel" id="p${k + 1}" aria-labelledby="tq${k + 1}">${img(k, "q")}</div>${slots(q, k)}</div>
 <aside><div class="mk"><button class="sv" data-a="saved">${I.save}<span></span></button><button data-a="done">${I.done}<span></span></button></div><div role="tablist" aria-label="Question ${k + 1}"><button role="tab" id="tq${k + 1}" data-t="q" aria-controls="p${k + 1}" aria-selected="true">${I.q}Question</button><button role="tab" id="ta${k + 1}" data-t="a" aria-controls="p${k + 1}" aria-selected="false" tabindex="-1">${I.a}Mark scheme</button></div></aside></div></article>`).join("");
     qs.forEach((q, k) => $$(".slot", $("#q" + (k + 1))).forEach((el) => { const j = +el.dataset.j, a = S.answers[q.id]?.[j], r = S.res[q.id]?.[j]; if (a) fill(el, a); if (r != null) feedback(el, r); }));
     paint(); showTray(); drawButton(peek ? null : me.username, toast); ink($("#list")); sheetButton([...new Set(qs.map((q) => q.u))], file);
-    if (go && $("#q" + go)) $("#q" + go).scrollIntoView();
+    if (sub !== "" && sub === from) $(`.sub[data-g="${sub}"]`).scrollIntoView(); else if (go && $("#q" + go)) $("#q" + go).scrollIntoView();
   }).catch((e) => { if ($("#none") && location.hash === here) $("#none").textContent = e.message; });
 }
 
@@ -404,10 +433,12 @@ async function assignList() {
   } catch (e) { fail("#al")(e); }
 }
 // choosing questions, for an assignment or a worksheet: get and set hold the list of question ids
-const PICK = `<h2 id="qh"></h2><div id="ql"></div><fieldset class="quick"><legend>Add questions from a topic</legend><div class="row"><label class="f">Unit<select id="au"></select></label><label class="f">Topic<select id="at"></select></label><label class="f">Difficulty<select id="ad"><option value="">Any</option>${LV.map((x, i) => `<option value="${i}">${x}</option>`).join("")}</select></label><label class="f">How many<input id="an" type="number" min="1" max="50" value="5"></label><button class="btn q" type="button" id="ab">Add</button></div></fieldset><p class="note">These are picked at random. To choose each question yourself, open its topic and press Add to assignment.</p>`;
+const PICK = `<h2 id="qh"></h2><div id="ql"></div><fieldset class="quick"><legend>Add questions from a topic</legend><div class="row"><label class="f">Unit<select id="au"></select></label><label class="f">Topic<select id="at"></select></label><label class="f" id="asf">Subtopic<select id="as"></select></label><label class="f">Difficulty<select id="ad"><option value="">Any</option>${LV.map((x, i) => `<option value="${i}">${x}</option>`).join("")}</select></label><label class="f">How many<input id="an" type="number" min="1" max="50" value="5"></label><button class="btn q" type="button" id="ab">Add</button></div></fieldset><p class="note">These are picked at random. To choose each question yourself, open its topic and press Add to assignment.</p>`;
 function picker(get, set) {
   $("#au").innerHTML = D.units.map((u) => `<option>${u.id}</option>`).join("");
-  const topics = () => { $("#at").innerHTML = D.units.find((u) => u.id === $("#au").value).topics.map((t) => `<option value="${t.n}">${t.n}. ${esc(t.name)}</option>`).join(""); };
+  const subs = () => { const s = D.units.find((u) => u.id === $("#au").value).topics.find((t) => t.n === +$("#at").value).subs; $("#asf").hidden = !s; $("#as").innerHTML = `<option value="">Any</option>${(s || []).map((x, g) => `<option value="${g}">${esc(x[0])}</option>`).join("")}`; };
+  $("#at").onchange = subs;
+  const topics = () => { $("#at").innerHTML = D.units.find((u) => u.id === $("#au").value).topics.map((t) => `<option value="${t.n}">${t.n}. ${esc(t.name)}</option>`).join(""); subs(); };
   const show = () => { const qs = get();
     $("#qh").textContent = `Questions (${qs.length})`;
     $("#ql").innerHTML = qs.length ? `<ol class="pick">${qs.map((x) => { const q = Q[x]; return `<li><a href="${href(q)}" target="_blank" rel="noopener">${q.u.id}, ${esc(q.t.name)}, question ${q.n}</a><span>${esc(q.s)}</span><span class="lv lv${level(q)}">${LV[level(q)]}</span><span>${n(q.m, "mark")}</span><button type="button" class="btn q" data-r="${esc(x)}" aria-label="Remove question ${q.n}, ${esc(q.t.name)}">Remove</button></li>`; }).join("")}</ol>` : `<p class="note">No questions yet.</p>`;
@@ -416,8 +447,8 @@ function picker(get, set) {
   $("#au").onchange = topics; topics(); show();
   $("#ql").onclick = (e) => { const b = e.target.closest("[data-r]"); if (b) put(get().filter((x) => x !== b.dataset.r)); };
   $("#ab").onclick = () => {
-    const t = D.units.find((u) => u.id === $("#au").value).topics.find((x) => x.n === +$("#at").value), l = $("#ad").value, free = t.qs.filter((q) => !get().includes(q.id) && (l === "" || level(q) === +l)), want = Math.max(1, +$("#an").value || 1);
-    if (!free.length) return toast("There are no more questions like that in this topic.");
+    const t = D.units.find((u) => u.id === $("#au").value).topics.find((x) => x.n === +$("#at").value), l = $("#ad").value, g = $("#as").value, free = t.qs.filter((q) => !get().includes(q.id) && (g === "" || q.g === +g) && (l === "" || level(q) === +l)), want = Math.max(1, +$("#an").value || 1);
+    if (!free.length) return toast(`There are no more questions like that in this ${g === "" ? "topic" : "subtopic"}.`);
     const got = new Set(); while (got.size < Math.min(want, free.length)) got.add(free[Math.floor(Math.random() * free.length)]);
     put([...get(), ...[...got].sort((a, b) => a.n - b.n).map((q) => q.id)].slice(0, 100));
     if (free.length < want) toast(`Only ${n(free.length, "question")} left like that, so ${free.length === 1 ? "it was" : "they were"} added.`);
